@@ -47,6 +47,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ai_usage_pace import __version__
+from ai_usage_pace.herdr import install_herdr_mod
 
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 OAUTH_BETA = "oauth-2025-04-20"
@@ -1198,8 +1199,19 @@ def main() -> None:
         help="fetch only when the shared cache is older than this many seconds "
              "(default: 600 / 10 minutes, minimum: 5)",
     )
+    parser.add_argument("--install-herdr-mod", action="store_true", help="install the bundled Herdr mod and exit")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
+    if args.install_herdr_mod:
+        try:
+            target = install_herdr_mod(STATE_DIR)
+        except (OSError, ValueError) as exc:
+            print(f"Could not install Herdr mod: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+        print(f"Installed main.js, mod.json, and icon.svg in {target}")
+        print("See the README for layout setup: https://github.com/kris-steinhoff/ai-usage-pace#readme")
+        return
+
     services = args.service or list(SERVICE_TITLES)
     interval = max(5, args.interval)
 
