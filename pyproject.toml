@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-usage-pace"
+version = "0.1.0"
+description = "A terminal view of Claude, ChatGPT, and OpenRouter usage limits, colored by pace."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kris Steinhoff" }]
+classifiers = [
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+]
+dependencies = ["rich>=13"]
+
+[project.scripts]
+ai-usage = "ai_usage_pace.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/kris-steinhoff/ai-usage-pace"
+Issues = "https://github.com/kris-steinhoff/ai-usage-pace/issues"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "LICENSE", "README.md", "pyproject.toml", "uv.lock"]
