@@ -41,7 +41,7 @@ def test_cli_installs_mod(install_paths, capsys):
     assert "README" in capsys.readouterr().out
 
 
-def test_mod_uses_installed_cache_despite_launch_environment(install_paths, tmp_path, monkeypatch):
+def test_mod_launches_and_reuses_view_for_installed_cache(install_paths, tmp_path, monkeypatch):
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is needed to exercise the Herdr mod's launch code")
@@ -90,19 +90,35 @@ const exec = (command, args) => {
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 };
 const visible = [];
+const peeks = [];
 const terminals = () => visible;
 const hc = (args) => {
+  assert.equal(args[0], "run");
+  const [key, identity] = args[args.indexOf("--label") + 1].split("=");
+  assert.equal(key, "herdr-ai-usage");
+  assert.match(identity, /^v1-[a-f0-9]{16}$/);
   const [command, ...argv] = args.slice(args.indexOf("--") + 1);
   exec(command, argv);
-  visible.push({ state: "live", address: "test" });
+  visible.push({ state: "live", address: "test", labels: { [key]: identity } });
   return { code: 0, stdout: '{"address":"test"}' };
 };
 const run = (name, args) => {
   assert.equal(name, "terminal.peek");
-  assert.equal(args.terminal, "test");
+  peeks.push(args.terminal);
 };
 const notify = ({ body }) => assert.fail(body);
 """ + main + r"""
+function stale(address, identity) {
+  return { state: "live", address, labels: { "herdr-ai-usage": identity } };
+}
+visible.push(
+  stale("legacy", "view"),
+  stale("old-version", viewIdentity(command(), cacheDir()).replace(/^v1-/, "v0-")),
+  stale("old-command", viewIdentity("/another/ai-usage", cacheDir())),
+  stale("old-cache", viewIdentity(command(), "/another/state/ai-usage")),
+);
+const original = JSON.parse(JSON.stringify(visible));
+
 const mod = new AiUsage();
 const tasks = [];
 const cx = { spawn: (fn) => tasks.push(fn), timer: { every() {} }, notify() {} };
@@ -111,6 +127,10 @@ await tasks[0](cx);
 assert.equal(mod.failure, "No service reported usage");
 void tasks[1](cx);
 await mod.showView(cx);
+await mod.showView(cx);
+assert.deepEqual(peeks, ["test", "test"]);
+assert.equal(visible.length, original.length + 1);
+assert.deepEqual(visible.slice(0, original.length), original);
 """
     result = subprocess.run(
         [node, "--input-type=module"], input=script, text=True, capture_output=True, timeout=10,

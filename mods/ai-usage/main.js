@@ -20,9 +20,8 @@ const POLL_MS = 60_000;
 const PAD_X = 14; // matches the shipped status bar
 const GLYPH = 18; // px; the bar is 28 tall
 const MAX_RINGS = 3;
-// Labels the live view's terminal, so a click finds it again rather than
-// starting a second one.
 const VIEW_LABEL = "herdr-ai-usage";
+const VIEW_IDENTITY_VERSION = "v1";
 const NAMES = { claude: "Claude", chatgpt: "ChatGPT", openrouter: "OpenRouter" };
 
 const command = () => COMMAND ?? `${home()}/.local/bin/ai-usage`;
@@ -31,6 +30,17 @@ const cacheDir = () => STATE_DIR ?? `${home()}/.local/state/ai-usage`;
 // they write to the directory the mod watches, regardless of their environment.
 const stateEnv = () => `XDG_STATE_HOME=${cacheDir().slice(0, -"/ai-usage".length) || "/"}`;
 const shellQuote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
+
+// Hash the command/cache pair so terminal labels don't expose either path.
+// Bump the version if the launch contract changes.
+function viewIdentity(executable, cache) {
+  const paths = JSON.stringify([executable, cache]);
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < paths.length; i++) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(paths.charCodeAt(i))) * 0x100000001b3n);
+  }
+  return `${VIEW_IDENTITY_VERSION}-${hash.toString(16).padStart(16, "0")}`;
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -213,18 +223,19 @@ export default class AiUsage extends View {
   // Peeks at the live view, `ai-usage` with no flags, over the tab, the way
   // Herdr shows any tab-less terminal. It runs as a herdr-core terminal with no
   // tab (--no-parent, --rm: quitting it removes it) and stays running after the
-  // peek closes, so the next click peeks at the same one.
+  // peek closes, so the next click can reuse it if the launch identity matches.
   async showView(cx) {
     if (this.starting) return;
     this.starting = true;
     try {
+      const identity = viewIdentity(command(), cacheDir());
       const live = () => terminals().filter((t) => t.state === "live");
-      let address = live().find((t) => t.labels?.[VIEW_LABEL])?.address;
+      let address = live().find((t) => t.labels?.[VIEW_LABEL] === identity)?.address;
       if (!address) {
         // Load login credentials, then set the cache path after shell startup.
         const launch = `exec /usr/bin/env ${shellQuote(stateEnv())} ${shellQuote(command())}`;
         const r = await hc([
-          "run", "--bg", "--json", "--no-parent", "--rm", "--label", `${VIEW_LABEL}=view`, "--cwd", home(),
+          "run", "--bg", "--json", "--no-parent", "--rm", "--label", `${VIEW_LABEL}=${identity}`, "--cwd", home(),
           "--", "/bin/sh", "-c", 'exec "${SHELL:-/bin/sh}" -lic "$1"', "sh", launch,
         ]);
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `hc run exited ${r.code}`);
