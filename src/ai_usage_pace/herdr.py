@@ -37,7 +37,7 @@ def _command_path() -> str:
 
 def _fill_main_js(source: str, command: str, state_dir: Path) -> bytes:
     lines = source.split("\n")
-    for name, value in (("COMMAND", command), ("STATE_DIR", str(state_dir))):
+    for name, value in (("COMMAND", command), ("STATE_DIR", str(state_dir.absolute()))):
         placeholder = f"const {name} = null;"
         if lines.count(placeholder) != 1:
             raise ValueError(f"expected exactly one line {placeholder!r} in the bundled main.js")

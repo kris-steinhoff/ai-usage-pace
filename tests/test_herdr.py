@@ -1,4 +1,7 @@
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,6 +39,92 @@ def test_cli_installs_mod(install_paths, capsys):
     for name in ("mod.json", "icon.svg"):
         assert (target / name).read_bytes() == (SOURCE / name).read_bytes()
     assert "README" in capsys.readouterr().out
+
+
+def test_mod_uses_installed_cache_despite_launch_environment(install_paths, tmp_path, monkeypatch):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to exercise the Herdr mod's launch code")
+    target, command = install_paths
+    state_home = Path("state with 'spaces'")
+    monkeypatch.setattr(cli, "STATE_DIR", state_home / "ai-usage")
+
+    command.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' \"$XDG_STATE_HOME\" \"$@\" >> \"$CALL_LOG\"\n"
+        "printf '{}\\n'\n"
+    )
+    shell = tmp_path / "login shell"
+    shell.write_text(
+        "#!/bin/sh\n"
+        "[ \"$1\" = -lic ] || exit 2\n"
+        "export XDG_STATE_HOME=/conflicting/login/state\n"
+        "printf 'login startup\\n' >> \"$CALL_LOG\"\n"
+        "exec /bin/sh -c \"$2\"\n"
+    )
+    shell.chmod(0o755)
+    cli.main()
+
+    # Stub only the Herdr APIs. Run both child processes for real, against
+    # the fake executable above, to exercise argv and login-shell quoting.
+    main = "\n".join(
+        line for line in (target / "main.js").read_text().splitlines()
+        if not line.startswith("import ")
+    )
+    log = tmp_path / "calls"
+    script = r"""
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+
+class View {}
+const checking = () => false;
+const home = () => process.env.HOME;
+const watchFolder = (dir) => {
+  console.log(dir);
+  return new Promise(() => {});
+};
+const exec = (command, args) => {
+  const result = spawnSync(command, args, { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+};
+const visible = [];
+const terminals = () => visible;
+const hc = (args) => {
+  const [command, ...argv] = args.slice(args.indexOf("--") + 1);
+  exec(command, argv);
+  visible.push({ state: "live", address: "test" });
+  return { code: 0, stdout: '{"address":"test"}' };
+};
+const run = (name, args) => {
+  assert.equal(name, "terminal.peek");
+  assert.equal(args.terminal, "test");
+};
+const notify = ({ body }) => assert.fail(body);
+""" + main + r"""
+const mod = new AiUsage();
+const tasks = [];
+const cx = { spawn: (fn) => tasks.push(fn), timer: { every() {} }, notify() {} };
+mod.init({}, cx);
+await tasks[0](cx);
+assert.equal(mod.failure, "No service reported usage");
+void tasks[1](cx);
+await mod.showView(cx);
+"""
+    result = subprocess.run(
+        [node, "--input-type=module"], input=script, text=True, capture_output=True, timeout=10,
+        env={
+            **os.environ, "HOME": str(tmp_path), "SHELL": str(shell), "CALL_LOG": str(log),
+            "XDG_STATE_HOME": "/conflicting/herdr/state",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(state_home.absolute() / "ai-usage")]
+    assert log.read_text().splitlines() == [
+        str(state_home.absolute()), "--json", "windows",
+        "login startup", str(state_home.absolute()),
+    ]
 
 
 def test_reinstall_overwrites_own_files_only(install_paths):

@@ -27,6 +27,9 @@ const NAMES = { claude: "Claude", chatgpt: "ChatGPT", openrouter: "OpenRouter" }
 
 const command = () => COMMAND ?? `${home()}/.local/bin/ai-usage`;
 const cacheDir = () => STATE_DIR ?? `${home()}/.local/state/ai-usage`;
+// The CLI appends /ai-usage to XDG_STATE_HOME. Pin it for both launches so
+// they write to the directory the mod watches, regardless of their environment.
+const stateEnv = () => `XDG_STATE_HOME=${cacheDir().slice(0, -"/ai-usage".length) || "/"}`;
 const shellQuote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
 
 function find(node, id) {
@@ -127,7 +130,7 @@ export default class AiUsage extends View {
     this.again = false;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec(command(), ["--json", "windows"], { timeout: 120_000 });
+        const r = await exec("/usr/bin/env", [stateEnv(), command(), "--json", "windows"], { timeout: 120_000 });
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `exit ${r.code}`);
         const data = JSON.parse(r.stdout);
         this.services = Object.entries(data)
@@ -218,10 +221,11 @@ export default class AiUsage extends View {
       const live = () => terminals().filter((t) => t.state === "live");
       let address = live().find((t) => t.labels?.[VIEW_LABEL])?.address;
       if (!address) {
-        // Use the user's login environment for credentials set there.
+        // Load login credentials, then set the cache path after shell startup.
+        const launch = `exec /usr/bin/env ${shellQuote(stateEnv())} ${shellQuote(command())}`;
         const r = await hc([
           "run", "--bg", "--json", "--no-parent", "--rm", "--label", `${VIEW_LABEL}=view`, "--cwd", home(),
-          "--", "/bin/sh", "-c", 'exec "${SHELL:-/bin/sh}" -lic "$1"', "sh", shellQuote(command()),
+          "--", "/bin/sh", "-c", 'exec "${SHELL:-/bin/sh}" -lic "$1"', "sh", launch,
         ]);
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `hc run exited ${r.code}`);
         const out = JSON.parse(r.stdout);
