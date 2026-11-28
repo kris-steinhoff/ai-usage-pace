@@ -17,6 +17,9 @@ classifiers = [
 ]
 dependencies = ["rich>=13"]
 
+[dependency-groups]
+dev = ["pytest>=8"]
+
 [project.scripts]
 ai-usage = "ai_usage_pace.cli:main"
 
