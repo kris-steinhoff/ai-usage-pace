@@ -96,7 +96,7 @@ This installs the mod under `mods/ai-usage` in `HERDR_APP_HOME` (default `~/.con
 
 For OpenRouter polling, the keys need to be in the Herdr desktop app's environment. The mod runs its background checks directly, so keys loaded only by a login shell may work in the peek but won't be available to the polling process.
 
-If you use Herdr's shipped `main` layout, copy `layouts/main.json` to a new file such as `layouts/usage.json` under `HERDR_APP_HOME`. In the copy, replace the `status` block in its parent column's `children` array with this 28 px row. The row takes over the old block's height and puts `status` and `ai-usage` side by side. If your `status` block differs from the default below, keep all its fields except `size`, which would set its width inside the row. Select the copied layout in Herdr.
+Open Herdr and use **Duplicate layout** in the command palette to clone the shipped `main` layout. In the new file under `HERDR_APP_HOME/layouts` (`main-copy.json` by default), replace the `status` block in its parent column's `children` array with this 28 px row. The row takes over the old block's height and puts `status` and `ai-usage` side by side. If your `status` block differs from the default below, keep all its fields except `size`, which would set its width inside the row.
 
 ```json
 {
