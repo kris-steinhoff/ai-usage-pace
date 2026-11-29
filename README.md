@@ -16,6 +16,11 @@ Install from GitHub:
 
 ```sh
 uv tool install git+https://github.com/kris-steinhoff/ai-usage-pace
+```
+
+If uv's tool directory isn't on your `PATH`, run `uv tool update-shell` and open a new shell before checking the version:
+
+```sh
 ai-usage --version
 ```
 
@@ -87,14 +92,30 @@ The Herdr desktop app mod shows one glyph per service, with up to three nested r
 ai-usage --install-herdr-mod
 ```
 
-This installs the mod under `mods/ai-usage` in `HERDR_APP_HOME` (default `~/.config/herdr-app`). Rerun it after each tool upgrade to update the mod files. In your personal Herdr layout, add this block to a row's `children` array, for example next to the status block. If you use a shipped layout, copy it to a personal layout first so a Herdr update won't overwrite your changes.
+This installs the mod under `mods/ai-usage` in `HERDR_APP_HOME` (default `~/.config/herdr-app`). Rerun it after each tool upgrade to update the mod files.
+
+For OpenRouter polling, the keys need to be in the Herdr desktop app's environment. The mod runs its background checks directly, so keys loaded only by a login shell may work in the peek but won't be available to the polling process.
+
+If you use Herdr's shipped `main` layout, copy `layouts/main.json` to a new file such as `layouts/usage.json` under `HERDR_APP_HOME`. In the copy, replace the `status` block in its parent column's `children` array with this 28 px row. The row takes over the old block's height and puts `status` and `ai-usage` side by side. If your `status` block differs from the default below, keep all its fields except `size`, which would set its width inside the row. Select the copied layout in Herdr.
 
 ```json
 {
-  "id": "ai-usage",
-  "type": "block",
-  "size": { "px": 100 },
-  "content": { "mod": "ai-usage" }
+  "id": "status-row",
+  "type": "row",
+  "size": { "px": 28 },
+  "children": [
+    {
+      "id": "status",
+      "type": "block",
+      "content": { "mod": "workspace-status" }
+    },
+    {
+      "id": "ai-usage",
+      "type": "block",
+      "size": { "px": 100 },
+      "content": { "mod": "ai-usage" }
+    }
+  ]
 }
 ```
 
