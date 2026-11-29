@@ -1,3 +1,114 @@
 # ai-usage-pace
 
-A terminal view of Claude, ChatGPT, and OpenRouter usage limits, colored by pace. Installation instructions are coming later.
+`ai-usage` shows Claude, ChatGPT (via Codex), and OpenRouter usage in one terminal view. The bars show how much of each allowance you've used or have left. Their color tells you whether you're ahead of pace to use up an allowance before it resets.
+
+## How pace works
+
+Even pace means using an allowance steadily enough to reach 100% exactly at its reset. The tool subtracts the share of time elapsed from the share of allowance used. If you've used 30% of a five-hour window and only 20% of its time has passed, you're 10 percentage points ahead. With no further use, you'll be back on pace in half an hour. This difference stays useful right from the start of the window, when projecting from a few minutes of usage would swing wildly.
+
+At or below pace is green; any amount ahead is yellow, turning red at a tenth of the window ahead or when you hit the limit. If a window has no known length or reset time, the color uses the provider's severity when available, otherwise the raw percentage.
+
+## Install and upgrade
+
+You need macOS or Linux and [uv](https://docs.astral.sh/uv/). The tool requires Python 3.11 or later; uv can supply it.
+
+Install from GitHub:
+
+```sh
+uv tool install git+https://github.com/kris-steinhoff/ai-usage-pace
+ai-usage --version
+```
+
+To upgrade:
+
+```sh
+uv tool upgrade ai-usage-pace
+```
+
+## Sign in
+
+- **Claude:** Sign in to Claude Code. `ai-usage` reads `~/.claude/.credentials.json` or, on macOS if that file is absent, the `Claude Code-credentials` Keychain entry.
+- **ChatGPT:** Sign in to Codex. `ai-usage` reads `~/.codex/auth.json`.
+- **OpenRouter:** Set `OPENROUTER_API_KEY` to see the key's spend and budgets, and `OPENROUTER_MANAGEMENT_KEY` to see the account's credit balance. Either key can be used on its own.
+
+A service with missing credentials is hidden from the terminal view when the tool detects the sign-out. The shared cache stores usage data, not sign-in tokens or keys.
+
+## Use the terminal view
+
+```sh
+ai-usage
+```
+
+Press `q`, `Esc`, or `Ctrl-D` to quit and `Ctrl-R` to request a refresh. For a single snapshot, use `--once`. Repeat `--service` to select from `claude`, `chatgpt`, and `openrouter` (the default is all three):
+
+```sh
+ai-usage --once --service chatgpt --service openrouter
+```
+
+Use `--interval SECONDS` to change how old an attempt must be before the tool fetches again (default 600, minimum 5).
+
+### JSON output
+
+```sh
+ai-usage --json
+ai-usage --json windows
+```
+
+`--json` prints provider payloads keyed by service. `--json windows` instead prints a common format and includes a status for each selected service, even if its usage couldn't be read:
+
+| Service field | Meaning |
+| --- | --- |
+| `status` | `ok` (usage available), `stale` (cached usage after a failed fetch), `error` (no usage available), or `signed_out` (missing credentials detected) |
+| `fetched_at` | Time of the last successful fetch as an ISO 8601 timestamp, or `null` |
+| `error` | Error message or `null` |
+| `windows` | Array of usage windows; may be empty |
+
+| Window field | Meaning |
+| --- | --- |
+| `key` | Machine-readable identifier within the service |
+| `label` | Display name |
+| `used_percent` | Percentage used (0–100), even when the terminal shows what's left |
+| `window_seconds` | Window length in seconds, or `null` |
+| `resets_at` | Reported reset timestamp, or `null` |
+| `ahead_of_pace` | Used share minus elapsed share (for example `0.10` means 10 percentage points ahead), or `null` when pace can't be measured |
+| `level` | `ok`, `warn`, `high`, or `danger` |
+
+### Shared cache and sandbox
+
+The live view, one-shot commands, and Herdr mod share a per-service cache in `$XDG_STATE_HOME/ai-usage`, defaulting to `~/.local/state/ai-usage`. The default fetch interval is 10 minutes because Claude's usage endpoint is rate-limited per account and Claude Code calls it too. After an HTTP 429, callers share a retry deadline. The tool honors `Retry-After` with a short buffer (or uses a roughly one-minute delay if no usable hint is present); even `Ctrl-R` won't retry before that deadline.
+
+If you run `ai-usage` inside Claude Code's sandbox, allow network access to `api.anthropic.com`, `chatgpt.com`, and `openrouter.ai`, and write access to the state directory above.
+
+## Add the Herdr mod
+
+The Herdr desktop app mod shows one glyph per service, with up to three nested rings for its usage windows. Hover for usage and reset details; click to peek at the live view without opening another tab.
+
+```sh
+ai-usage --install-herdr-mod
+```
+
+This installs the mod under `mods/ai-usage` in `HERDR_APP_HOME` (default `~/.config/herdr-app`). Rerun it after each tool upgrade to update the mod files. In your personal Herdr layout, add this block to a row's `children` array, for example next to the status block. If you use a shipped layout, copy it to a personal layout first so a Herdr update won't overwrite your changes.
+
+```json
+{
+  "id": "ai-usage",
+  "type": "block",
+  "size": { "px": 100 },
+  "content": { "mod": "ai-usage" }
+}
+```
+
+Optionally, add the following entry to the `programs` object in Herdr's `programs.json` (merge it with existing entries). It gives a tab running `ai-usage` a name and icon:
+
+```json
+{
+  "programs": {
+    "ai-usage": {
+      "name": "AI Usage",
+      "icon": "mods/ai-usage/icon.svg"
+    }
+  }
+}
+```
+
+The usage endpoints are unofficial and may change. This project is not affiliated with Anthropic, OpenAI, or OpenRouter.

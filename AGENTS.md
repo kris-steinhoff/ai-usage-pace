@@ -1,0 +1,33 @@
+# Contributing to ai-usage-pace
+
+Run `uv run pytest` from the repository root. The tests use synthetic usage and fail if they try to read real credentials or contact a provider.
+
+Check the Herdr mod in a scratch install, not in `mods/ai-usage` in the repository. The checker can leave `gpui-kit.d.ts` and `jsconfig.json` beside the mod; those files are ignored in the repository and aren't shipped. With `herdr-app` available:
+
+```sh
+scratch=$(mktemp -d)
+HERDR_APP_HOME="$scratch" XDG_STATE_HOME="$scratch/state" uv run ai-usage --install-herdr-mod
+HERDR_APP_HOME="$scratch" herdr-app check "$scratch/mods/ai-usage"
+```
+
+## Keep the CLI and the mod in agreement
+
+The CLI owns the pace calculation and severity thresholds. The mod reads `ahead_of_pace` for pace and `level` for color instead of keeping a second set of rules. The difference between used and elapsed shares is stable at the start of a window and translates directly into time to catch up if usage stops. Compute it when rendering or emitting JSON, not when fetching: time keeps moving while the payload is cached.
+
+Treat `--json windows` as an interface. Its top-level keys are service IDs, each with `status`, `fetched_at`, `error`, and `windows`. The mod displays `ok` and `stale` services with windows, dimming stale rings. It uses `label`, `used_percent` (0–100, not remaining), `window_seconds`, `resets_at`, `ahead_of_pace` (a signed fraction, not a percentage), and `level` (`ok`, `warn`, `high`, or `danger`). Keep nulls for timing and pace when they aren't known, and keep the other service statuses (`error` and `signed_out`) distinct so consumers can tell failure from missing credentials. See `tests/test_windows_json.py` for the contract.
+
+## Share fetches, not credentials
+
+All modes use the same cache, so additional views don't need their own provider requests. On a miss, take a per-service lock and check the cache again: a caller that has just waited for a fetch shouldn't start another, even on a forced refresh. Replace cache entries atomically so concurrent readers never see partial JSON.
+
+Keep the last good payload and record failed attempts so callers can show stale usage and throttle retries together. Share the 429 deadline even for forced refreshes; let the retry run as soon as the deadline lifts. Claude Code also uses Claude's per-account usage endpoint, so avoid lowering the default fetch interval just to make a view redraw sooner.
+
+Never persist credentials or cache a credentials-missing error. In particular, two callers can have different OpenRouter environment variables; one missing a key must not hide usage or delay a fetch for another caller that has it.
+
+## Keep redraws and checks separate from fetching
+
+- The live view uses the alternate screen because a resize can reflow the previous frame. An in-place cursor-up redraw can leave a ghost copy behind, especially when Herdr opens a peek and resizes it.
+- `herdr-app check` runs the mod's `init()`. Keep the `checking()` guard before the first refresh, timer, or watcher so a check never runs the CLI or contacts providers.
+- Watch the installed cache directory so a fetch by another caller, including a live `Ctrl-R`, updates the block without waiting for the minute timer. Keep the timer: it updates pace as time passes, allows due fetches, and covers a failed watcher. Both mod launches use the cache path recorded at install time.
+- Size the block to the measured content plus padding so it takes only the space it needs. Skip redundant resizes to avoid a resize/redraw loop.
+- Peek at a tab-less terminal so opening the view doesn't add a tab. Closing the peek leaves the terminal running for reuse; quit the live view to remove it. Reuse only a live local terminal with the matching executable and cache identity.
