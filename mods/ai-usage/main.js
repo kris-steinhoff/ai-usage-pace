@@ -229,8 +229,10 @@ export default class AiUsage extends View {
     this.starting = true;
     try {
       const identity = viewIdentity(command(), cacheDir());
-      const live = () => terminals().filter((t) => t.state === "live");
-      let address = live().find((t) => t.labels?.[VIEW_LABEL] === identity)?.address;
+      // Local addresses are bare IDs; remote addresses are machine/ID.
+      const liveLocal = () => terminals().filter((t) =>
+        t.state === "live" && t.address && !t.address.includes("/"));
+      let address = liveLocal().find((t) => t.labels?.[VIEW_LABEL] === identity)?.address;
       if (!address) {
         // Load login credentials, then set the cache path after shell startup.
         const launch = `exec /usr/bin/env ${shellQuote(stateEnv())} ${shellQuote(command())}`;
@@ -243,7 +245,7 @@ export default class AiUsage extends View {
         address = out.address ?? out.terminal?.address;
         if (!address) throw new Error("hc run printed no address");
         // hc returns before the app's terminal list has the new terminal.
-        for (let waited = 0; !live().some((t) => t.address === address); waited += 100) {
+        for (let waited = 0; !liveLocal().some((t) => t.address === address); waited += 100) {
           if (waited >= 5_000) throw new Error(`${address} didn't appear`);
           await cx.sleep(100);
         }

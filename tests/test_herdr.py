@@ -99,8 +99,8 @@ const hc = (args) => {
   assert.match(identity, /^v1-[a-f0-9]{16}$/);
   const [command, ...argv] = args.slice(args.indexOf("--") + 1);
   exec(command, argv);
-  visible.push({ state: "live", address: "test", labels: { [key]: identity } });
-  return { code: 0, stdout: '{"address":"test"}' };
+  visible.push({ state: "live", address: "t2c", labels: { [key]: identity } });
+  return { code: 0, stdout: '{"address":"t2c"}' };
 };
 const run = (name, args) => {
   assert.equal(name, "terminal.peek");
@@ -108,14 +108,15 @@ const run = (name, args) => {
 };
 const notify = ({ body }) => assert.fail(body);
 """ + main + r"""
-function stale(address, identity) {
+function liveTerminal(address, identity) {
   return { state: "live", address, labels: { "herdr-ai-usage": identity } };
 }
 visible.push(
-  stale("legacy", "view"),
-  stale("old-version", viewIdentity(command(), cacheDir()).replace(/^v1-/, "v0-")),
-  stale("old-command", viewIdentity("/another/ai-usage", cacheDir())),
-  stale("old-cache", viewIdentity(command(), "/another/state/ai-usage")),
+  liveTerminal("remote/t2c", viewIdentity(command(), cacheDir())),
+  liveTerminal("t11", "view"),
+  liveTerminal("t12", viewIdentity(command(), cacheDir()).replace(/^v1-/, "v0-")),
+  liveTerminal("t13", viewIdentity("/another/ai-usage", cacheDir())),
+  liveTerminal("t14", viewIdentity(command(), "/another/state/ai-usage")),
 );
 const original = JSON.parse(JSON.stringify(visible));
 
@@ -128,7 +129,7 @@ assert.equal(mod.failure, "No service reported usage");
 void tasks[1](cx);
 await mod.showView(cx);
 await mod.showView(cx);
-assert.deepEqual(peeks, ["test", "test"]);
+assert.deepEqual(peeks, ["t2c", "t2c"]);
 assert.equal(visible.length, original.length + 1);
 assert.deepEqual(visible.slice(0, original.length), original);
 """
