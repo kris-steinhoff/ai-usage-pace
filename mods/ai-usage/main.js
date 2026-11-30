@@ -1,5 +1,5 @@
-// Show AI service usage in a Herdr layout. The `ai-usage` command shares a
-// cache with the live view and only fetches when the cache is due for a refresh.
+// Show AI service usage in a Herdr layout. The `ai-usage-pace` command shares
+// a cache with the live view and only fetches when the cache is due for a refresh.
 // Watching the cache lets the block reflect changes from the live view right away.
 //
 // Each service is one glyph of nested rings, one ring per limit window, the
@@ -10,9 +10,9 @@ import { View, div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, exec, hc, home, layout, notify, run, terminals, theme, watchFolder } from "herdr";
 
-// ai-usage --install-herdr-mod fills in the command path.
+// ai-usage-pace --install-herdr-mod fills in the command path.
 const COMMAND = null;
-// ai-usage --install-herdr-mod fills in the cache directory.
+// ai-usage-pace --install-herdr-mod fills in the cache directory.
 const STATE_DIR = null;
 
 const BLOCK_ID = "ai-usage";
@@ -24,7 +24,7 @@ const VIEW_LABEL = "herdr-ai-usage";
 const VIEW_IDENTITY_VERSION = "v1";
 const NAMES = { claude: "Claude", chatgpt: "ChatGPT", openrouter: "OpenRouter" };
 
-const command = () => COMMAND ?? `${home()}/.local/bin/ai-usage`;
+const command = () => COMMAND ?? `${home()}/.local/bin/ai-usage-pace`;
 const cacheDir = () => STATE_DIR ?? `${home()}/.local/state/ai-usage`;
 // The CLI appends /ai-usage to XDG_STATE_HOME. Pin it for both launches so
 // they write to the directory the mod watches, regardless of their environment.
@@ -52,12 +52,12 @@ function find(node, id) {
 }
 
 // How far the window is ahead of the even pace, as a share of its length,
-// from `ai-usage` (see `ahead_of_pace` there). Ahead at all means on track to
+// from `ai-usage-pace` (see `ahead_of_pace` there). Ahead at all means on track to
 // run out before the reset; negative when behind pace, null when the window
 // has no fixed length or reset time.
 const ahead = (w) => w.ahead_of_pace ?? null;
 
-// ok, warn, high, or danger, from `ai-usage`, which colors its own bars by
+// ok, warn, high, or danger, from `ai-usage-pace`, which colors its own bars by
 // the same rule (see `level` there). The theme has no orange, so a ring
 // shows high in the warning color.
 const level = (w) => w.level ?? "ok";
@@ -124,7 +124,7 @@ export default class AiUsage extends View {
           this.refresh(cx);
         }
       } catch (e) {
-        console.log(`ai-usage: can't watch the cache, polling only: ${e?.message ?? e}`);
+        console.log(`ai-usage-pace: can't watch the cache, polling only: ${e?.message ?? e}`);
       }
     });
   }
@@ -148,7 +148,7 @@ export default class AiUsage extends View {
           .map(([id, s]) => ({ id, name: NAMES[id] ?? id, status: s.status, error: s.error, windows: s.windows }));
         this.failure = this.services.length ? null : "No service reported usage";
       } catch (e) {
-        this.failure = `ai-usage failed: ${e?.message ?? e}`;
+        this.failure = `ai-usage-pace failed: ${e?.message ?? e}`;
       } finally {
         this.busy = false;
       }
@@ -220,7 +220,7 @@ export default class AiUsage extends View {
       .tooltip(this.tooltip(s, ws, now)).children(layers);
   }
 
-  // Peeks at the live view, `ai-usage` with no flags, over the tab, the way
+  // Peeks at the live view, `ai-usage-pace` with no flags, over the tab, the way
   // Herdr shows any tab-less terminal. It runs as a herdr-core terminal with no
   // tab (--no-parent, --rm: quitting it removes it) and stays running after the
   // peek closes, so the next click can reuse it if the launch identity matches.

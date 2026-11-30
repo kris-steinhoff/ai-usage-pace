@@ -30,9 +30,9 @@ def _command_path() -> str:
     invoked = os.path.abspath(sys.argv[0])
     if Path(invoked).is_file() and os.access(invoked, os.X_OK):
         return invoked
-    if found := shutil.which("ai-usage"):
+    if found := shutil.which("ai-usage-pace"):
         return os.path.abspath(found)
-    raise ValueError("could not find the ai-usage executable")
+    raise ValueError("could not find the ai-usage-pace executable")
 
 
 def _fill_main_js(source: str, command: str, state_dir: Path) -> bytes:

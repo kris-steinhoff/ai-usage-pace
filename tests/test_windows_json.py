@@ -22,7 +22,7 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
         "openrouter": cli.Cached(account={}, error=cli.UsageError("Synthetic sign-out", credentials_missing=True)),
     }
     monkeypatch.setattr(cli, "load_service", lambda service, max_age: entries[service])
-    monkeypatch.setattr(sys, "argv", ["ai-usage", "--json", "windows"])
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--json", "windows"])
 
     cli.main()
 

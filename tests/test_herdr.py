@@ -19,7 +19,7 @@ def install_paths(monkeypatch, tmp_path):
     monkeypatch.setenv("HERDR_APP_HOME", str(home))
     executable = tmp_path / "tool"
     executable.touch(mode=0o755)
-    command = tmp_path / "bin with 'spaces'" / "ai-usage"
+    command = tmp_path / "bin with 'spaces'" / "ai-usage-pace"
     command.parent.mkdir()
     command.symlink_to(executable)
     monkeypatch.chdir(tmp_path)
@@ -39,6 +39,17 @@ def test_cli_installs_mod(install_paths, capsys):
     for name in ("mod.json", "icon.svg"):
         assert (target / name).read_bytes() == (SOURCE / name).read_bytes()
     assert "README" in capsys.readouterr().out
+
+
+def test_installer_falls_back_to_renamed_command_on_path(install_paths, monkeypatch):
+    target, command = install_paths
+    (command.parent / "ai-usage").symlink_to(command)
+    monkeypatch.setenv("PATH", str(command.parent))
+    monkeypatch.setattr(sys, "argv", ["missing-wrapper", "--install-herdr-mod"])
+
+    cli.main()
+
+    assert f"const COMMAND = {json.dumps(str(command))};" in (target / "main.js").read_text()
 
 
 def test_mod_launches_and_reuses_view_for_installed_cache(install_paths, tmp_path, monkeypatch):
@@ -115,7 +126,7 @@ visible.push(
   liveTerminal("remote/t2c", viewIdentity(command(), cacheDir())),
   liveTerminal("t11", "view"),
   liveTerminal("t12", viewIdentity(command(), cacheDir()).replace(/^v1-/, "v0-")),
-  liveTerminal("t13", viewIdentity("/another/ai-usage", cacheDir())),
+  liveTerminal("t13", viewIdentity("/another/ai-usage-pace", cacheDir())),
   liveTerminal("t14", viewIdentity(command(), "/another/state/ai-usage")),
 );
 const original = JSON.parse(JSON.stringify(visible));

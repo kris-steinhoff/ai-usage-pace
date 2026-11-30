@@ -6,7 +6,7 @@ Check the Herdr mod in a scratch install, not in `mods/ai-usage` in the reposito
 
 ```sh
 scratch=$(mktemp -d)
-HERDR_APP_HOME="$scratch" XDG_STATE_HOME="$scratch/state" uv run ai-usage --install-herdr-mod
+HERDR_APP_HOME="$scratch" XDG_STATE_HOME="$scratch/state" uv run ai-usage-pace --install-herdr-mod
 HERDR_APP_HOME="$scratch" herdr-app check "$scratch/mods/ai-usage"
 ```
 

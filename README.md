@@ -1,6 +1,6 @@
 # ai-usage-pace
 
-`ai-usage` shows Claude, ChatGPT (via Codex), and OpenRouter usage in one terminal view. The bars show how much of each allowance you've used or have left. Their color tells you whether you're ahead of pace to use up an allowance before it resets.
+`ai-usage-pace` shows Claude, ChatGPT (via Codex), and OpenRouter usage in one terminal view. The bars show how much of each allowance you've used or have left. Their color tells you whether you're ahead of pace to use up an allowance before it resets.
 
 ## How pace works
 
@@ -21,7 +21,7 @@ uv tool install git+https://github.com/kris-steinhoff/ai-usage-pace
 If uv's tool directory isn't on your `PATH`, run `uv tool update-shell` and open a new shell before checking the version:
 
 ```sh
-ai-usage --version
+ai-usage-pace --version
 ```
 
 To upgrade:
@@ -30,10 +30,12 @@ To upgrade:
 uv tool upgrade ai-usage-pace
 ```
 
+If you previously used `ai-usage`, update your scripts to call `ai-usage-pace`. If you installed the Herdr mod, rerun `ai-usage-pace --install-herdr-mod` to point it at the new executable. The cache and layout block are unchanged; rename the optional Herdr program entry to `ai-usage-pace` if you use it.
+
 ## Sign in
 
-- **Claude:** Sign in to Claude Code. `ai-usage` reads `~/.claude/.credentials.json` or, on macOS if that file is absent, the `Claude Code-credentials` Keychain entry.
-- **ChatGPT:** Sign in to Codex. `ai-usage` reads `~/.codex/auth.json`.
+- **Claude:** Sign in to Claude Code. `ai-usage-pace` reads `~/.claude/.credentials.json` or, on macOS if that file is absent, the `Claude Code-credentials` Keychain entry.
+- **ChatGPT:** Sign in to Codex. `ai-usage-pace` reads `~/.codex/auth.json`.
 - **OpenRouter:** Set `OPENROUTER_API_KEY` to see the key's spend and budgets, and `OPENROUTER_MANAGEMENT_KEY` to see the account's credit balance. Either key can be used on its own.
 
 A service with missing credentials is hidden from the terminal view when the tool detects the sign-out. The shared cache stores usage data, not sign-in tokens or keys.
@@ -41,13 +43,13 @@ A service with missing credentials is hidden from the terminal view when the too
 ## Use the terminal view
 
 ```sh
-ai-usage
+ai-usage-pace
 ```
 
 Press `q`, `Esc`, or `Ctrl-D` to quit and `Ctrl-R` to request a refresh. For a single snapshot, use `--once`. Repeat `--service` to select from `claude`, `chatgpt`, and `openrouter` (the default is all three):
 
 ```sh
-ai-usage --once --service chatgpt --service openrouter
+ai-usage-pace --once --service chatgpt --service openrouter
 ```
 
 Use `--interval SECONDS` to change how old an attempt must be before the tool fetches again (default 600, minimum 5).
@@ -55,8 +57,8 @@ Use `--interval SECONDS` to change how old an attempt must be before the tool fe
 ### JSON output
 
 ```sh
-ai-usage --json
-ai-usage --json windows
+ai-usage-pace --json
+ai-usage-pace --json windows
 ```
 
 `--json` prints provider payloads keyed by service. `--json windows` instead prints a common format and includes a status for each selected service, even if its usage couldn't be read:
@@ -82,14 +84,14 @@ ai-usage --json windows
 
 The live view, one-shot commands, and Herdr mod share a per-service cache in `$XDG_STATE_HOME/ai-usage`, defaulting to `~/.local/state/ai-usage`. The default fetch interval is 10 minutes because Claude's usage endpoint is rate-limited per account and Claude Code calls it too. After an HTTP 429, callers share a retry deadline. The tool honors `Retry-After` with a short buffer (or uses a roughly one-minute delay if no usable hint is present); even `Ctrl-R` won't retry before that deadline.
 
-If you run `ai-usage` inside Claude Code's sandbox, allow network access to `api.anthropic.com`, `chatgpt.com`, and `openrouter.ai`, and write access to the state directory above.
+If you run `ai-usage-pace` inside Claude Code's sandbox, allow network access to `api.anthropic.com`, `chatgpt.com`, and `openrouter.ai`, and write access to the state directory above.
 
 ## Add the Herdr mod
 
 The Herdr desktop app mod shows one glyph per service, with up to three nested rings for its usage windows. Hover for usage and reset details; click to peek at the live view without opening another tab.
 
 ```sh
-ai-usage --install-herdr-mod
+ai-usage-pace --install-herdr-mod
 ```
 
 This installs the mod under `mods/ai-usage` in `HERDR_APP_HOME` (default `~/.config/herdr-app`). Rerun it after each tool upgrade to update the mod files.
@@ -119,12 +121,12 @@ Open Herdr and use **Duplicate layout** in the command palette to clone the ship
 }
 ```
 
-Optionally, add the following entry to the `programs` object in Herdr's `programs.json` (merge it with existing entries). It gives a tab running `ai-usage` a name and icon:
+Optionally, add the following entry to the `programs` object in Herdr's `programs.json` (merge it with existing entries). It gives a tab running `ai-usage-pace` a name and icon:
 
 ```json
 {
   "programs": {
-    "ai-usage": {
+    "ai-usage-pace": {
       "name": "AI Usage",
       "icon": "mods/ai-usage/icon.svg"
     }
