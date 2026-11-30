@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+# pre-commit's stock pre-push adapter checks only the first eligible ref.
+# Read every update so a multi-ref push cannot hide an update to main.
+while read -r local_ref local_oid remote_ref remote_oid; do
+    [ "$remote_ref" = refs/heads/main ] || continue
+    case "$local_oid" in *[!0]*) ;; *) continue ;; esac
+    case "$remote_oid" in *[!0]*) ;; *) continue ;; esac
+    if ! git cat-file -e "$remote_oid^{commit}" 2>/dev/null; then
+        echo "Cannot check the published version. Fetch main from the push destination and retry." >&2
+        exit 1
+    fi
+    uv run --locked pre-commit run version-bump --hook-stage pre-push \
+        --from-ref "$remote_oid" --to-ref "$local_oid" </dev/null
+done

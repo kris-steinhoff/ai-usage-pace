@@ -2,6 +2,21 @@
 
 Run `uv run pytest` from the repository root. The tests use synthetic usage and fail if they try to read real credentials or contact a provider.
 
+## Version bumps
+
+Before pushing an update to `main`, raise `[project].version` in `pyproject.toml`, run `uv lock`, and commit both files. Use a patch bump for compatible fixes and a minor bump for new features or breaking changes while the project is below 1.0. A push can include several commits with one version bump. Feature branches do not need bumps.
+
+Enable the local check in each clone with Git 2.54 or later. These commands leave existing hooks in place:
+
+```sh
+git config --local hook.ai-usage-pace-version.event pre-push
+git config --local hook.ai-usage-pace-version.command .githooks/pre-push
+```
+
+On older Git, use `git config --local core.hooksPath .githooks` only if you don't have existing hooks; otherwise, integrate `.githooks/pre-push` into your existing hooks. The check runs through pre-commit and compares the committed versions without modifying files. GitHub Actions also runs it on updates and pull requests targeting `main`. On a push, CI reports a missing bump after GitHub has received the update.
+
+## Herdr mod checks
+
 Check the Herdr mod in a scratch install, not in `mods/ai-usage` in the repository. The checker can leave `gpui-kit.d.ts` and `jsconfig.json` beside the mod; those files are ignored in the repository and aren't shipped. With `herdr-app` available:
 
 ```sh

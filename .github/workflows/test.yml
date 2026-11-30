@@ -6,6 +6,30 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    name: Version bump
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !github.event.created && !github.event.deleted) ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Compare committed versions
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$BASE_SHA"
+          fi
+          python scripts/check_version.py --from-ref "$BASE_SHA" --to-ref "$GITHUB_SHA"
+
   test:
     runs-on: ${{ matrix.os }}
     strategy:
@@ -20,6 +44,6 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: uv sync --python ${{ matrix.python }}
+      - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run pytest
       - run: uv build
