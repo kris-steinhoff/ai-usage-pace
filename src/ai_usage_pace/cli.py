@@ -1129,6 +1129,36 @@ def run_live(services: list[str], interval: int) -> None:
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
+def recommendation_windows(service: str, data: dict) -> list[Window]:
+    """Use general allowances, not limits for a particular model or feature."""
+    windows = WINDOW_BUILDERS[service](data)
+    if service == "claude":
+        return [w for w in windows if w.key in {"five_hour", "seven_day", "credits"}]
+    if service == "chatgpt":
+        return [w for w in windows if w.key in {"primary", "secondary"}]
+    return [w for w in windows if w.key != "free_model_daily"]
+
+
+def recommend_service(entries: dict[str, Cached], now: datetime) -> str | None:
+    """Pick the first provider with usable general allowances in priority order."""
+    def has_room(window: Window) -> bool:
+        if window.limit_dollars is not None and window.limit_dollars <= 0:
+            return False
+        ahead = ahead_of_pace(window, now)
+        if window.is_dollar and ahead is None and window.severity is None:
+            # A prepaid balance or untimed budget doesn't have an even pace.
+            return window.pct < 100
+        return level(window, ahead) == "ok"
+
+    for service, entry in entries.items():
+        if entry.error is not None or entry.data is None:
+            continue
+        windows = recommendation_windows(service, entry.data)
+        if windows and all(has_room(w) for w in windows):
+            return service
+    return None
+
+
 def windows_json(service: str, entry: Cached) -> dict:
     """One service's windows in the shape shared across providers.
 
@@ -1186,12 +1216,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Show current AI subscription usage.")
     parser.add_argument(
         "--service", choices=tuple(SERVICE_TITLES), action="append",
-        help="show only this service (repeatable; default: all)",
+        help="select services (repeatable; default: all); order sets priority for --recommend",
     )
-    parser.add_argument(
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument(
         "--json", nargs="?", const="raw", choices=("raw", "windows"),
         help="print JSON keyed by service and exit: each provider's raw payload (the default), "
              "or `windows` for every service's windows in one normalized shape",
+    )
+    output.add_argument(
+        "--recommend", action="store_true",
+        help="print the ID of the first service with usage headroom and exit",
     )
     parser.add_argument("--once", action="store_true", help="print a single snapshot instead of the live view")
     parser.add_argument(
@@ -1214,6 +1249,14 @@ def main() -> None:
 
     services = args.service or list(SERVICE_TITLES)
     interval = max(5, args.interval)
+
+    if args.recommend:
+        entries = {service: load_service(service, interval) for service in dict.fromkeys(services)}
+        service = recommend_service(entries, datetime.now(timezone.utc))
+        if service is None:
+            die("No recommendation: no selected service has usable usage data and room to spare.")
+        print(service)
+        return
 
     if args.json == "windows":
         # Never fatal: a consumer wants every service's status, failures included.

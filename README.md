@@ -54,6 +54,16 @@ ai-usage-pace --once --service chatgpt --service openrouter
 
 Use `--interval SECONDS` to change how old an attempt must be before the tool fetches again (default 600, minimum 5).
 
+### Recommend a provider
+
+```sh
+ai-usage-pace --recommend --service claude --service openrouter
+```
+
+This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service qualifies, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service`, the order is Claude, ChatGPT, then OpenRouter.
+
+A service needs usable data from the shared cache or a successful fetch. A failed refresh disqualifies it even if the dashboard can still show older usage. The recommendation checks general allowances, not limits specific to a model or feature. Timed allowances must be at or below pace and not exhausted. When pace is unknown, the usual green status is required, except that a dollar allowance with no timing or reported severity only needs money left. For OpenRouter, a reported credit balance or key budget is required; the free-model request allowance doesn't count.
+
 ### JSON output
 
 ```sh
