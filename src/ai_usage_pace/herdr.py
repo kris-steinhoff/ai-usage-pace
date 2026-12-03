@@ -13,6 +13,7 @@ from pathlib import Path
 from ai_usage_pace import __version__
 
 MOD_FILES = ("main.js", "mod.json", "icon.svg")
+MOD_ID = "ai-usage-pace"
 OWNER_LINE = "// Installed by ai-usage-pace {}; do not edit."
 OWNER_PATTERN = re.compile(re.escape(OWNER_LINE).replace(r"\{\}", r"\S+"))
 
@@ -22,7 +23,7 @@ def _mod_source() -> Traversable:
     if bundled.is_dir():
         return bundled
     # Editable installs don't have the wheel's bundled resources.
-    return Path(__file__).resolve().parents[2] / "mods" / "ai-usage"
+    return Path(__file__).resolve().parents[2] / "mods" / MOD_ID
 
 
 def _command_path() -> str:
@@ -80,7 +81,7 @@ def _write_atomic(path: Path, content: bytes) -> None:
 def install_herdr_mod(state_dir: Path, source: Traversable | None = None) -> Path:
     """Install the bundled files and return the mod's destination."""
     home = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config" / "herdr-app")
-    target = home / "mods" / "ai-usage"
+    target = home / "mods" / MOD_ID
     _check_destination(target)
 
     if source is None:

@@ -10,7 +10,7 @@ import pytest
 from ai_usage_pace import __version__, cli
 from ai_usage_pace.herdr import install_herdr_mod
 
-SOURCE = Path(__file__).resolve().parents[1] / "mods" / "ai-usage"
+SOURCE = Path(__file__).resolve().parents[1] / "mods" / "ai-usage-pace"
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def install_paths(monkeypatch, tmp_path):
     command.symlink_to(executable)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [str(command.relative_to(tmp_path)), "--install-herdr-mod"])
-    return home / "mods" / "ai-usage", command
+    return home / "mods" / "ai-usage-pace", command
 
 
 def test_cli_installs_mod(install_paths, capsys):
@@ -50,6 +50,48 @@ def test_installer_falls_back_to_renamed_command_on_path(install_paths, monkeypa
     cli.main()
 
     assert f"const COMMAND = {json.dumps(str(command))};" in (target / "main.js").read_text()
+
+
+def test_mod_top_border_is_opt_in():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to exercise the Herdr mod's rendering")
+    main = "\n".join(
+        line for line in (SOURCE / "main.js").read_text().splitlines()
+        if not line.startswith("import ")
+    )
+    script = r"""
+import assert from "node:assert/strict";
+
+class View {}
+let layoutProps;
+const props = () => layoutProps;
+const theme = () => ({ border: "border" });
+const builder = () => {
+  const borders = [];
+  return new Proxy({}, {
+    get(_target, method, self) {
+      if (method === "borders") return borders;
+      return (...args) => {
+        if (method === "border_t" || method === "border_color") borders.push([method, ...args]);
+        return self;
+      };
+    },
+  });
+};
+const h_flex = builder;
+const div = builder;
+""" + main + r"""
+const mod = new AiUsage();
+for (layoutProps of [undefined, {}, { border: true }, { border: false }]) {
+  assert.deepEqual(mod.render().borders,
+    layoutProps?.border === true ? [["border_t", 1], ["border_color", "border"]] : []);
+}
+"""
+    result = subprocess.run(
+        [node, "--input-type=module"], input=script, text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_mod_launches_and_reuses_view_for_installed_cache(install_paths, tmp_path, monkeypatch):

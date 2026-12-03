@@ -17,12 +17,12 @@ On older Git, use `git config --local core.hooksPath .githooks` only if you don'
 
 ## Herdr mod checks
 
-Check the Herdr mod in a scratch install, not in `mods/ai-usage` in the repository. The checker can leave `gpui-kit.d.ts` and `jsconfig.json` beside the mod; those files are ignored in the repository and aren't shipped. With `herdr-app` available:
+Check the Herdr mod in a scratch install, not in `mods/ai-usage-pace` in the repository. The checker can leave `gpui-kit.d.ts` and `jsconfig.json` beside the mod; those files are ignored in the repository and aren't shipped. With `herdr-app` available:
 
 ```sh
 scratch=$(mktemp -d)
 HERDR_APP_HOME="$scratch" XDG_STATE_HOME="$scratch/state" uv run ai-usage-pace --install-herdr-mod
-HERDR_APP_HOME="$scratch" herdr-app check "$scratch/mods/ai-usage"
+HERDR_APP_HOME="$scratch" herdr-app check "$scratch/mods/ai-usage-pace"
 ```
 
 ## Keep the CLI and the mod in agreement

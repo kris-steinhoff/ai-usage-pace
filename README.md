@@ -30,7 +30,7 @@ To upgrade:
 uv tool upgrade ai-usage-pace
 ```
 
-If you previously used `ai-usage`, update your scripts to call `ai-usage-pace`. If you installed the Herdr mod, rerun `ai-usage-pace --install-herdr-mod` to point it at the new executable. The cache and layout block are unchanged; rename the optional Herdr program entry to `ai-usage-pace` if you use it.
+If you previously used `ai-usage`, update your scripts to call `ai-usage-pace`. For Herdr upgrades, see the mod setup below.
 
 ## Sign in
 
@@ -104,11 +104,17 @@ The Herdr desktop app mod shows one glyph per service, with up to three nested r
 ai-usage-pace --install-herdr-mod
 ```
 
-This installs the mod under `mods/ai-usage` in `HERDR_APP_HOME` (default `~/.config/herdr-app`). Rerun it after each tool upgrade to update the mod files.
+This installs the mod under `mods/ai-usage-pace` in `HERDR_APP_HOME` (default `~/.config/herdr-app`). Rerun it after each tool upgrade. If you installed the old `ai-usage` mod, change `"mod": "ai-usage"` to `"mod": "ai-usage-pace"` in your layouts and update the optional icon path in `programs.json` to `mods/ai-usage-pace/icon.svg`. Keep the block's `"id": "ai-usage"` so the mod can resize it. The usage cache stays where it is.
 
 For OpenRouter polling, the keys need to be in the Herdr desktop app's environment. The mod runs its background checks directly, so keys loaded only by a login shell may work in the peek but won't be available to the polling process.
 
-Open Herdr and use **Duplicate layout** in the command palette to clone the shipped `main` layout. In the new file under `HERDR_APP_HOME/layouts` (`main-copy.json` by default), replace the `status` block in its parent column's `children` array with this 28 px row. The row takes over the old block's height and puts `status` and `ai-usage` side by side. If your `status` block differs from the default below, keep all its fields except `size`, which would set its width inside the row.
+Open Herdr and use **Duplicate layout** in the command palette to clone the `Herdr` layout (`main.json`). In your copy under `HERDR_APP_HOME/layouts`, add a 28 px row below the sheet. If the usage block is alone in that row, put it at the right and set its `content` to:
+
+```json
+{ "mod": "ai-usage-pace" }
+```
+
+If your layout already has a `workspace-status` block, you can replace it with the row below to put both blocks side by side. Keep any custom fields on your status block except `size`, which would set its width inside the row. Set `"border": true` in the usage block’s `content.props` so the top border runs across both blocks.
 
 ```json
 {
@@ -125,7 +131,7 @@ Open Herdr and use **Duplicate layout** in the command palette to clone the ship
       "id": "ai-usage",
       "type": "block",
       "size": { "px": 100 },
-      "content": { "mod": "ai-usage" }
+      "content": { "mod": "ai-usage-pace", "props": { "border": true } }
     }
   ]
 }
@@ -138,7 +144,7 @@ Optionally, add the following entry to the `programs` object in Herdr's `program
   "programs": {
     "ai-usage-pace": {
       "name": "AI Usage",
-      "icon": "mods/ai-usage/icon.svg"
+      "icon": "mods/ai-usage-pace/icon.svg"
     }
   }
 }

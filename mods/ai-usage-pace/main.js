@@ -8,7 +8,7 @@
 // of five hours after twenty minutes is not.
 import { View, div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, exec, hc, home, layout, notify, run, terminals, theme, watchFolder } from "herdr";
+import { checking, exec, hc, home, layout, notify, props, run, terminals, theme, watchFolder } from "herdr";
 
 // ai-usage-pace --install-herdr-mod fills in the command path.
 const COMMAND = null;
@@ -17,7 +17,7 @@ const STATE_DIR = null;
 
 const BLOCK_ID = "ai-usage";
 const POLL_MS = 60_000;
-const PAD_X = 14; // matches the shipped status bar
+const PAD_X = 14; // horizontal inset on each side of the rings
 const GLYPH = 18; // px; the bar is 28 tall
 const MAX_RINGS = 3;
 const VIEW_LABEL = "herdr-ai-usage";
@@ -267,8 +267,11 @@ export default class AiUsage extends View {
       : [div().id("empty").text_color(t.dim).tooltip(this.failure ?? "Loading AI usage")
           .child(this.services === null && !this.failure ? "AI usage …" : "AI usage unavailable")];
 
-    return h_flex().id("root").size_full().px(PAD_X).justify_end().items_center()
-      .bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).cursor_pointer()
+    let root = h_flex().id("root").size_full().px(PAD_X).justify_end().items_center()
+      .bg(t.chrome).text_size(11.8).cursor_pointer();
+    if (props()?.border === true) root = root.border_t(1).border_color(t.border);
+
+    return root
       .on_click((_e, cx) => {
         this.refresh(cx);
         cx.spawn((cx) => this.showView(cx));
