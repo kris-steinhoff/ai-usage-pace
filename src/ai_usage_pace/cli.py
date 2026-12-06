@@ -234,7 +234,9 @@ def fetch_chatgpt_usage(oauth: dict) -> dict:
     if oauth.get("account_id"):
         headers["ChatGPT-Account-Id"] = oauth["account_id"]
     return get_json(
-        CHATGPT_USAGE_URL, headers, "ChatGPT", "Open Codex once to refresh the stored token, then try again.",
+        CHATGPT_USAGE_URL, headers, "ChatGPT",
+        "Open Codex once to refresh the stored token, then try again. "
+        "If your ChatGPT plan has ended, run `codex logout` to hide ChatGPT.",
     )
 
 
@@ -845,14 +847,22 @@ WINDOW_BUILDERS = {
 }
 
 
-def fetch_service(service: str) -> tuple[dict, dict]:
+def load_credentials(service: str) -> dict:
+    """This caller's credentials for a service, read fresh on every call."""
     if service == "claude":
-        oauth = load_oauth()
-        return oauth, fetch_usage(oauth["accessToken"])
+        return load_oauth()
     if service == "chatgpt":
-        oauth = load_chatgpt_oauth()
-        return oauth, fetch_chatgpt_usage(oauth)
-    return {}, fetch_openrouter_usage(load_openrouter_keys())
+        return load_chatgpt_oauth()
+    return load_openrouter_keys()
+
+
+def fetch_service(service: str) -> tuple[dict, dict]:
+    credentials = load_credentials(service)
+    if service == "claude":
+        return credentials, fetch_usage(credentials["accessToken"])
+    if service == "chatgpt":
+        return credentials, fetch_chatgpt_usage(credentials)
+    return {}, fetch_openrouter_usage(credentials)
 
 
 # --------------------------------------------------------------------------- #
@@ -954,18 +964,37 @@ def fetch_due(entry: Cached, max_age: float, now: float, force: bool) -> bool:
     return entry.attempted_at is None or now - entry.attempted_at >= max_age
 
 
+def recheck_sign_in(service: str, entry: Cached) -> Cached:
+    """Report a sign-out made since a cached 401 or 403.
+
+    Signing out is the usual answer to an auth failure, such as after a plan
+    ends, and the cache can't record it: sign-in belongs to each caller. Check
+    this caller's credentials, so the service disappears without waiting out
+    the fetch interval. Other entries skip the check, which on macOS can run
+    `security` for Claude's Keychain entry on every redraw.
+    """
+    if entry.error is None or entry.error.status not in (401, 403):
+        return entry
+    try:
+        load_credentials(service)
+    except UsageError as e:
+        if e.credentials_missing:
+            return replace(entry, error=e)
+    return entry
+
+
 def load_service(service: str, max_age: float, force: bool = False) -> Cached:
     """Return the service's cached usage, fetching first if it is due."""
     requested = time.time()
     entry = read_cache(service)
     if not fetch_due(entry, max_age, requested, force):
-        return entry
+        return recheck_sign_in(service, entry)
     with service_lock(service):
         entry = read_cache(service)
         # Another caller may have fetched while this one waited on the lock;
         # its result is as new as this caller asked for, forced or not.
         if (entry.attempted_at or 0) >= requested or not fetch_due(entry, max_age, time.time(), force):
-            return entry
+            return recheck_sign_in(service, entry)
         now = time.time()
         try:
             oauth, data = fetch_service(service)

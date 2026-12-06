@@ -38,7 +38,7 @@ If you previously used `ai-usage`, update your scripts to call `ai-usage-pace`. 
 - **ChatGPT:** Sign in to Codex. `ai-usage-pace` reads `~/.codex/auth.json`.
 - **OpenRouter:** Set `OPENROUTER_API_KEY` to see the key's spend and budgets, and `OPENROUTER_MANAGEMENT_KEY` to see the account's credit balance. Either key can be used on its own.
 
-A service with missing credentials is hidden from the terminal view when the tool detects the sign-out. The shared cache stores usage data, not sign-in tokens or keys.
+To stop showing a service, sign out of it, for example with `codex logout` after a ChatGPT plan ends. Every view hides a service without credentials once the tool notices the sign-out: right away after a 401 or 403, otherwise at its next fetch. The shared cache stores usage data, not sign-in tokens or keys.
 
 ## Use the terminal view
 

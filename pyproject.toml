@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ai-usage-pace"
-version = "0.3.1"
+version = "0.3.2"
 description = "A terminal view of Claude, ChatGPT, and OpenRouter usage limits, colored by pace."
 readme = "README.md"
 requires-python = ">=3.11"

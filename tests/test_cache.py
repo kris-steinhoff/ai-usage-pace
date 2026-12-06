@@ -107,6 +107,60 @@ def test_load_service_does_not_write_cache_for_missing_credentials(monkeypatch, 
         assert not path.exists()
 
 
+def write_auth_failure(path, status=401):
+    """A cached ChatGPT entry whose last fetch failed but is still inside the interval."""
+    path.write_text(json.dumps({
+        "data": {"plan_type": "plus"},
+        "fetched_at": 800,
+        "attempted_at": 990,
+        "error": {"message": f"{status} Synthetic", "hint": None, "status": status, "credentials_missing": False},
+    }))
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_load_service_reports_sign_out_after_cached_auth_failure(monkeypatch, tmp_path, status):
+    # Signing out after an auth failure hides the service on the next read,
+    # not after the interval, and leaves the shared entry for other callers.
+    monkeypatch.setattr(cli, "time", SimpleNamespace(time=lambda: 1000))
+    path = tmp_path / "chatgpt.json"
+    write_auth_failure(path, status)
+    original = path.read_text()
+
+    def signed_out():
+        raise cli.UsageError("Synthetic sign-out", credentials_missing=True)
+
+    monkeypatch.setattr(cli, "load_chatgpt_oauth", signed_out)
+
+    entry = cli.load_service("chatgpt", max_age=60)
+
+    assert entry.error.credentials_missing is True
+    assert entry.data == {"plan_type": "plus"}
+    assert cli.windows_json("chatgpt", entry)["status"] == "signed_out"
+    assert path.read_text() == original
+
+
+def test_load_service_keeps_cached_auth_failure_while_signed_in(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "time", SimpleNamespace(time=lambda: 1000))
+    write_auth_failure(tmp_path / "chatgpt.json")
+    monkeypatch.setattr(cli, "load_chatgpt_oauth", lambda: {"access_token": "synthetic-not-a-token"})
+
+    entry = cli.load_service("chatgpt", max_age=60)
+
+    assert entry.error.status == 401
+    assert entry.error.credentials_missing is False
+
+
+@pytest.mark.parametrize("error", [None, {"message": "500 Synthetic", "status": 500}], ids=["ok", "server-error"])
+def test_load_service_reads_no_credentials_for_other_cached_entries(monkeypatch, tmp_path, error):
+    # The autouse fixture fails the test if a credential loader runs.
+    monkeypatch.setattr(cli, "time", SimpleNamespace(time=lambda: 1000))
+    (tmp_path / "claude.json").write_text(json.dumps({
+        "data": {"five_hour": {"utilization": 17}}, "fetched_at": 990, "attempted_at": 990, "error": error,
+    }))
+
+    assert cli.load_service("claude", max_age=60).data == {"five_hour": {"utilization": 17}}
+
+
 @pytest.mark.parametrize(
     ("header", "expected"),
     [
