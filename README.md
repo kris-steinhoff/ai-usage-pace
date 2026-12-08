@@ -52,7 +52,7 @@ Press `q`, `Esc`, or `Ctrl-D` to quit and `Ctrl-R` to request a refresh. For a s
 ai-usage-pace --once --service chatgpt --service openrouter
 ```
 
-Use `--interval SECONDS` to change how old an attempt must be before the tool fetches again (default 600, minimum 5).
+Use `--interval SECONDS` to change how old an attempt must be before the tool fetches again (default 600, minimum 5), or `--refresh` to fetch now, as `Ctrl-R` does.
 
 ### Recommend a provider
 
@@ -79,6 +79,8 @@ ai-usage-pace --json windows
 | `fetched_at` | Time of the last successful fetch as an ISO 8601 timestamp, or `null` |
 | `error` | Error message or `null` |
 | `windows` | Array of usage windows; may be empty |
+| `plan` | The plan the live view names beside the service (`pro`, `plus`, `prepaid`), or `null` |
+| `summary` | The line the live view prints under the bars, as `{label, text}` (OpenRouter's spend by period, or pay-as-you-go credits), or `null` |
 
 | Window field | Meaning |
 | --- | --- |
@@ -89,16 +91,18 @@ ai-usage-pace --json windows
 | `resets_at` | Reported reset timestamp, or `null` |
 | `ahead_of_pace` | Used share minus elapsed share (for example `0.10` means 10 percentage points ahead), or `null` when pace can't be measured |
 | `level` | `ok`, `warn`, `high`, or `danger` |
+| `amount` | The amount as the live view prints it: `53% used`, `$12.00 / $50.00`, or what's left (`87% left`) |
+| `show_remaining` | Whether the live view shows what's left, with a bar that drains rather than fills |
 
 ### Shared cache and sandbox
 
-The live view, one-shot commands, and Herdr mod share a per-service cache in `$XDG_STATE_HOME/ai-usage`, defaulting to `~/.local/state/ai-usage`. The default fetch interval is 10 minutes because Claude's usage endpoint is rate-limited per account and Claude Code calls it too. After an HTTP 429, callers share a retry deadline. The tool honors `Retry-After` with a short buffer (or uses a roughly one-minute delay if no usable hint is present); even `Ctrl-R` won't retry before that deadline.
+The live view, one-shot commands, and Herdr mod share a per-service cache in `$XDG_STATE_HOME/ai-usage`, defaulting to `~/.local/state/ai-usage`. The default fetch interval is 10 minutes because Claude's usage endpoint is rate-limited per account and Claude Code calls it too. After an HTTP 429, callers share a retry deadline. The tool honors `Retry-After` with a short buffer (or uses a roughly one-minute delay if no usable hint is present); even `Ctrl-R` and `--refresh` won't retry before that deadline.
 
 If you run `ai-usage-pace` inside Claude Code's sandbox, allow network access to `api.anthropic.com`, `chatgpt.com`, and `openrouter.ai`, and write access to the state directory above.
 
 ## Add the Herdr mod
 
-The Herdr desktop app mod shows one glyph per service, with up to three nested rings for its usage windows. Hover for usage and reset details; click to peek at the live view without opening another tab.
+The Herdr desktop app mod shows one glyph per service, with up to three nested rings for its usage windows. Hover for usage and reset details. It can sit in a layout two ways: as a block of rings in a status row, which peeks at the live view without opening another tab when clicked, or as a **Usage** button with the rings beside the tabs, which opens the usage in the side panel, drawn by Herdr rather than by the terminal.
 
 ```sh
 ai-usage-pace --install-herdr-mod
@@ -108,7 +112,46 @@ This installs the mod under `mods/ai-usage-pace` in `HERDR_APP_HOME` (default `~
 
 For OpenRouter polling, the keys need to be in the Herdr desktop app's environment. The mod runs its background checks directly, so keys loaded only by a login shell may work in the peek but won't be available to the polling process.
 
-Open Herdr and use **Duplicate layout** in the command palette to clone the `Herdr` layout (`main.json`). In your copy under `HERDR_APP_HOME/layouts`, add a 28 px row below the sheet. If the usage block is alone in that row, put it at the right and set its `content` to:
+Open Herdr and use **Duplicate layout** in the command palette to clone the `Herdr` layout (`main.json`). Then edit your copy under `HERDR_APP_HOME/layouts`.
+
+### A button and a panel
+
+The `Herdr` layout's side panel is the `panel` column, holding the `panel-body` stack that the Files and Changes buttons switch between. Add the usage view as one more child of that stack:
+
+```json
+{
+  "id": "usage",
+  "type": "block",
+  "content": { "mod": "ai-usage-pace", "props": { "part": "panel" } }
+}
+```
+
+For the button, turn the tab row's `tabs` block into a row holding it and the button, which shows and hides the panel on that view:
+
+```json
+{
+  "id": "tab-row",
+  "type": "row",
+  "size": { "px": 46 },
+  "resizable": false,
+  "children": [
+    { "id": "tabs", "type": "block", "window_drag": true, "content": { "mod": "sheet-tabs" } },
+    {
+      "id": "ai-usage",
+      "type": "block",
+      "size": { "px": 120 },
+      "window_drag": true,
+      "content": { "mod": "ai-usage-pace", "props": { "part": "button" } }
+    }
+  ]
+}
+```
+
+The button resizes the block named by its `block` prop (default `ai-usage`) to fit. If your panel, stack, or view have other IDs, name them in its `panel`, `stack`, and `view` props. The panel shows each service the live view would: its plan, a bar per window with the amount, the time to the reset, and how long until it's back on pace when it's ahead, then the line under the bars and why the numbers may be stale. It updates itself as the cache changes, and its ↻ fetches right away, as `Ctrl-R` does in the live view.
+
+### A status row
+
+Add a 28 px row below the sheet. If the usage block is alone in that row, put it at the right and set its `content` to:
 
 ```json
 { "mod": "ai-usage-pace" }

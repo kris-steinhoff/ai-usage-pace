@@ -23,7 +23,7 @@ def openrouter(used=9, total=10, budgets=()):
 @pytest.mark.parametrize(("used", "expected"), [(50, "claude"), (50.001, "openrouter")])
 def test_recommend_cli_emits_only_the_service_id(monkeypatch, capsys, frozen_now, used, expected):
     entries = {"claude": claude(used), "openrouter": openrouter()}
-    monkeypatch.setattr(cli, "load_service", lambda service, max_age: entries[service])
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
     monkeypatch.setattr(sys, "argv", [
         "ai-usage-pace", "--recommend", "--service", "claude", "--service", "openrouter",
     ])
@@ -48,7 +48,7 @@ def test_recommend_default_prefers_chatgpt_over_openrouter(monkeypatch, capsys, 
         }),
         "openrouter": openrouter(),
     }
-    monkeypatch.setattr(cli, "load_service", lambda service, max_age: entries[service])
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
     monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend"])
 
     cli.main()
@@ -92,7 +92,7 @@ def test_recommend_cli_writes_no_service_when_none_qualify(monkeypatch, capsys, 
         "chatgpt": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
         "openrouter": cli.Cached(account={}, data={"key": {"usage": 1}}),
     }
-    monkeypatch.setattr(cli, "load_service", lambda service, max_age: entries[service])
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
     monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend"])
 
     with pytest.raises(SystemExit) as exc:

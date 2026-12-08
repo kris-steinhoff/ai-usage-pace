@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- The Herdr mod can show a **Usage** button with the rings beside the tabs (`"props": { "part": "button" }`) and the usage itself in the side panel (`"props": { "part": "panel" }`), drawn natively rather than as a peek at the live view. The status-row block is unchanged. See the README for the layout.
+- `--json windows` adds each service's `plan` and `summary` and each window's `amount` and `show_remaining`, so other views can show what the live view does.
+- `--refresh` fetches now rather than when the cache is due, as `Ctrl-R` does in the live view, still waiting out a rate limit's retry time. The Herdr panel's refresh uses it.
+
 ## 0.3.2
 
 - Signing out of a service after a 401 or 403 hides it in every view right away, instead of after the next fetch, and a forced refresh no longer brings the error back.
