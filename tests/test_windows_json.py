@@ -21,7 +21,7 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
         ),
         "openrouter": cli.Cached(account={}, error=cli.UsageError("Synthetic sign-out", credentials_missing=True)),
     }
-    monkeypatch.setattr(cli, "load_service", lambda service, max_age: entries[service])
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
     monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--json", "windows"])
 
     cli.main()
@@ -41,7 +41,11 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
                 "resets_at": "2025-01-02T03:30:00Z",
                 "ahead_of_pace": 0.1667,
                 "level": "danger",
+                "amount": "66% used",
+                "show_remaining": False,
             }],
+            "plan": None,
+            "summary": None,
         },
         "chatgpt": {
             "status": "ok",
@@ -55,13 +59,19 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
                 "resets_at": None,
                 "ahead_of_pace": None,
                 "level": "ok",
+                "amount": "71% left",
+                "show_remaining": True,
             }],
+            "plan": None,
+            "summary": None,
         },
         "openrouter": {
             "status": "signed_out",
             "fetched_at": None,
             "error": "Synthetic sign-out",
             "windows": [],
+            "plan": None,
+            "summary": None,
         },
     }
 
@@ -76,4 +86,54 @@ def test_windows_json_without_payload_reports_error(error_message):
         "fetched_at": None,
         "error": error_message,
         "windows": [],
+        "plan": None,
+        "summary": None,
     }
+
+
+def test_windows_json_carries_plan_summary_and_amounts(frozen_now):
+    """The Herdr panel shows what the live view prints: the plan, each bar's
+    amount, and the line under the bars."""
+    entry = cli.Cached(
+        account={},
+        fetched_at=frozen_now.timestamp(),
+        data={
+            "key": {"is_free_tier": False, "usage_daily": 1.5, "usage_weekly": 2, "usage_monthly": 12.25},
+            "credits": {"total_credits": 50, "total_usage": 12.25},
+        },
+    )
+
+    out = cli.windows_json("openrouter", entry)
+
+    assert out["plan"] == "prepaid"
+    assert out["summary"] == {"label": "Spend", "text": "$1.50 today · $2.00 this week · $12.25 this month"}
+    assert [(w["amount"], w["show_remaining"]) for w in out["windows"]] == [
+        (cli.amount_text(w).plain, w.show_remaining) for w in cli.build_openrouter_windows(entry.data)
+    ]
+
+
+def test_windows_json_names_the_claude_plan(frozen_now):
+    entry = cli.Cached(
+        account={"subscriptionType": "max_20x"},
+        fetched_at=frozen_now.timestamp(),
+        data={"five_hour": {"utilization": 10, "resets_at": "2025-01-02T03:30:00Z"}},
+    )
+
+    assert cli.windows_json("claude", entry)["plan"] == "max 20x"
+
+
+@pytest.mark.parametrize(("argv", "forced"), [([], False), (["--refresh"], True)])
+def test_refresh_forces_the_fetch(monkeypatch, capsys, argv, forced):
+    """The Herdr panel's refresh asks for a fetch now, as Ctrl-R does."""
+    calls = []
+
+    def load(service, max_age, force):
+        calls.append(force)
+        return cli.Cached(account={})
+
+    monkeypatch.setattr(cli, "load_service", load)
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--json", "windows", *argv])
+
+    cli.main()
+
+    assert calls == [forced] * len(cli.SERVICE_TITLES)

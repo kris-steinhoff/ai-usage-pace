@@ -271,3 +271,139 @@ def test_requires_one_of_each_placeholder(install_paths, tmp_path, main, name):
         install_herdr_mod(cli.STATE_DIR, source)
 
     assert not target.exists()
+
+
+def run_mod(script: str) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to exercise the Herdr mod's rendering")
+    main = "\n".join(
+        line for line in (SOURCE / "main.js").read_text().splitlines()
+        if not line.startswith("import ")
+    )
+    stubs = r"""
+import assert from "node:assert/strict";
+
+class View {}
+let layoutProps, root;
+const ran = [];
+const props = () => layoutProps;
+const layout = () => root;
+const run = (name, args) => ran.push([name, args]);
+const settings = () => ({ zoom: 1 });
+const home = () => "/home/me";
+let exec = async () => ({ code: 0, stdout: "{}", stderr: "" });
+const theme = () => new Proxy({}, { get: (_t, key) => key });
+// Records each element's calls, and its text and children, so a test can
+// find a handler or read what was drawn.
+const builder = () => {
+  const el = { calls: [], kids: [] };
+  const self = new Proxy(el, {
+    get(target, method) {
+      if (method in target) return target[method];
+      return (...args) => {
+        if (method === "when") return args[0] ? args[1](self) : self;
+        if (method === "child") target.kids.push(args[0]);
+        else if (method === "children") target.kids.push(...args[0]);
+        else target.calls.push([method, ...args]);
+        return self;
+      };
+    },
+  });
+  return self;
+};
+const h_flex = builder, v_flex = builder, div = builder;
+const handler = (el, id, name) => {
+  const all = [];
+  const walk = (e) => {
+    if (!e || typeof e !== "object") return;
+    if (e.calls.some(([m, v]) => m === "id" && v === id)) all.push(e);
+    e.kids.forEach(walk);
+  };
+  walk(el);
+  assert.equal(all.length, 1, `one element with id ${id}`);
+  return all[0].calls.find(([m]) => m === name)[1];
+};
+const text = (e) => typeof e === "string" ? e : e && typeof e === "object" ? e.kids.map(text).join(" ") : "";
+"""
+    result = subprocess.run(
+        [node, "--input-type=module"], input=stubs + main + script, text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_button_part_toggles_its_view_in_the_side_panel():
+    run_mod(r"""
+const mod = new AiUsage();
+mod.services = [];
+mod.refresh = () => {};
+const tree = (hidden, active) => ({ id: "root", children: [
+  { id: "panel", hidden, children: [{ id: "panel-body", active, children: [] }] },
+] });
+const click = () => handler(mod.render(), "usage-button", "on_click")({}, {});
+
+layoutProps = { part: "button" };
+for ([root] of [[tree(true, "usage")], [tree(false, "files")]]) {
+  ran.length = 0;
+  click();
+  assert.deepEqual(ran, [
+    ["layout.select", { stack: "panel-body", child: "usage" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+}
+root = tree(false, "usage");
+ran.length = 0;
+click();
+assert.deepEqual(ran, [["layout.hide", { id: "panel" }]]);
+
+layoutProps = { part: "button", panel: "right", stack: "right-body", view: "ai" };
+root = { id: "root", children: [{ id: "right", hidden: true, children: [{ id: "right-body", children: [] }] }] };
+ran.length = 0;
+click();
+assert.deepEqual(ran, [
+  ["layout.select", { stack: "right-body", child: "ai" }],
+  ["layout.show", { id: "right" }],
+]);
+""")
+
+
+def test_panel_part_shows_each_service_like_the_live_view():
+    run_mod(r"""
+globalThis.window = { paint_path: () => builder() };
+const PathBuilder = { stroke: () => new Proxy({}, { get: (_t, m, self) => () => self }) };
+const mod = new AiUsage();
+mod.services = [
+  { id: "claude", name: "Claude", status: "ok", plan: "pro", summary: null, fetchedAt: Date.now(), windows: [
+    { label: "Session · 5h", used_percent: 40, amount: "40% used", window_seconds: 18000,
+      resets_at: new Date(Date.now() + 3 * 3600_000).toISOString(), ahead_of_pace: 0.2, level: "danger" },
+  ] },
+  { id: "openrouter", name: "OpenRouter", status: "stale", error: "HTTP 500", plan: "prepaid",
+    summary: { label: "Spend", text: "$1.50 today" }, fetchedAt: null, windows: [
+    { label: "Workspace · daily", used_percent: 15, amount: "$1.50 / $10.00", show_remaining: false,
+      window_seconds: 86400, resets_at: null, ahead_of_pace: null, level: "ok" },
+  ] },
+  { id: "chatgpt", name: "ChatGPT", status: "error", error: "Could not reach chatgpt.com", windows: [] },
+];
+layoutProps = { part: "panel" };
+const shown = text(mod.render());
+for (const want of [
+  "Claude", "pro", "Session · 5h", "40% used", "resets in 3h 0m", "on pace again in 1h 0m",
+  "OpenRouter", "prepaid", "$1.50 / $10.00", "Spend", "$1.50 today", "Showing cached usage: HTTP 500",
+  "Could not reach chatgpt.com",
+]) assert.ok(shown.includes(want), `${want} in: ${shown}`);
+
+// The panel's refresh fetches now; the minute timer's doesn't.
+const calls = [];
+exec = async (_env, args) => { calls.push(args.slice(1)); return { code: 0, stdout: "{}", stderr: "" }; };
+const tasks = [];
+const cx = { spawn: (fn) => tasks.push(fn), notify() {} };
+mod.busy = false;
+handler(mod.render(), "usage-refresh", "on_click")({}, cx);
+assert.equal(mod.fetching, true);
+assert.ok(text(mod.render()).includes("fetching…"));
+mod.refresh(cx);
+await tasks.shift()(cx);
+await tasks.shift()(cx);
+assert.deepEqual(calls.map((a) => a.slice(1)), [["--json", "windows", "--refresh"], ["--json", "windows"]]);
+assert.equal(mod.fetching, false);
+""")

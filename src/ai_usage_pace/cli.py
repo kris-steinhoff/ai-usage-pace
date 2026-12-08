@@ -641,8 +641,8 @@ def humanize(seconds: float) -> str:
     return f"{mins}m"
 
 
-def extra_usage_line(data: dict) -> Text | None:
-    """Summarize pay-as-you-go credits, if the account has them enabled."""
+def extra_usage_summary(data: dict) -> tuple[str, str] | None:
+    """Pay-as-you-go credits as (label, text), if the account has them enabled."""
     extra = data.get("extra_usage") or {}
     spend = data.get("spend") or {}
     if not (extra.get("is_enabled") or spend.get("enabled")):
@@ -652,35 +652,50 @@ def extra_usage_line(data: dict) -> Text | None:
     exponent = used.get("exponent", 2)
     currency = used.get("currency", "USD")
     limit_minor = (spend.get("limit") or {}).get("amount_minor") if isinstance(spend.get("limit"), dict) else None
-    parts = Text("Extra usage  ", style="cyan")
-    if amount is not None:
-        spent = amount / (10**exponent)
-        text = f"${spent:,.2f} {currency} used"
-        if limit_minor is not None:
-            text += f" of ${limit_minor / (10 ** exponent):,.2f}"
-        parts.append(text, style="white")
-    else:
-        parts.append("enabled", style="white")
-    return parts
+    if amount is None:
+        return "Extra usage", "enabled"
+    text = f"${amount / (10**exponent):,.2f} {currency} used"
+    if limit_minor is not None:
+        text += f" of ${limit_minor / (10 ** exponent):,.2f}"
+    return "Extra usage", text
 
 
-def openrouter_spend_line(data: dict) -> Text | None:
-    """Summarize the API key's spend by period, which shows even with no budget to draw."""
+def openrouter_spend_summary(data: dict) -> tuple[str, str] | None:
+    """The API key's spend by period as (label, text), which shows even with no budget to draw."""
     key = data.get("key")
     if not key:
         return None
     periods = (("usage_daily", "today"), ("usage_weekly", "this week"), ("usage_monthly", "this month"))
-    parts = Text("Spend  ", style="cyan")
-    parts.append(" · ".join(f"${key.get(field) or 0:,.2f} {period}" for field, period in periods), style="white")
-    return parts
+    return "Spend", " · ".join(f"${key.get(field) or 0:,.2f} {period}" for field, period in periods)
+
+
+def summary_line(summary: tuple[str, str] | None) -> Text | None:
+    if summary is None:
+        return None
+    label, text = summary
+    line = Text(f"{label}  ", style="cyan")
+    line.append(text, style="white")
+    return line
+
+
+def extra_usage_line(data: dict) -> Text | None:
+    return summary_line(extra_usage_summary(data))
+
+
+def openrouter_spend_line(data: dict) -> Text | None:
+    return summary_line(openrouter_spend_summary(data))
 
 
 def account_subtitle(oauth: dict) -> Text:
+    return Text(claude_plan(oauth) or "unknown", style="magenta")
+
+
+def claude_plan(oauth: dict) -> str | None:
     # Just the plan (enterprise / pro / max); it distinguishes accounts. The
     # rateLimitTier string ("default_claude_zero" etc.) adds no signal the
     # usage bars don't already convey, so it is not shown.
-    sub = (oauth.get("subscriptionType") or "unknown").replace("_", " ")
-    return Text(sub, style="magenta")
+    sub = oauth.get("subscriptionType")
+    return sub.replace("_", " ") if sub else None
 
 
 def panel_title(title: str, account: Text | None) -> Text:
@@ -783,9 +798,7 @@ def build_panel(
                 table = build_table(False)
         body.append(table)
 
-        # The synthesized spend window already shows this data, so only add the
-        # extra-usage summary when spend was not rendered as a window.
-        if not any(w.label == "Credits · monthly" for w in windows):
+        if not shows_credits(windows):
             extra = summary(data)
             if extra is not None:
                 body.append(Text(""))
@@ -802,6 +815,12 @@ def build_panel(
         border_style="grey42",
         padding=(1, 2),
     )
+
+
+def shows_credits(windows: list[Window]) -> bool:
+    """The synthesized spend window already shows the extra-usage summary's
+    data, so the summary is added only when spend wasn't drawn as a window."""
+    return any(w.label == "Credits · monthly" for w in windows)
 
 
 def error_panel(error: UsageError, retry_remaining: float | None = None, title: str = "Claude Usage") -> Panel:
@@ -1036,12 +1055,8 @@ def service_panel(
         return build_panel(
             data, account, footer, updated_at=updated_at, fresh_age=fresh_age, label_width=label_width,
         )
-    if service == "chatgpt":
-        plan = (data.get("plan_type") or "ChatGPT").replace("_", " ")
-        summary = extra_usage_line
-    else:
-        plan = "free tier" if (data.get("key") or {}).get("is_free_tier") else "prepaid"
-        summary = openrouter_spend_line
+    summary = extra_usage_line if service == "chatgpt" else openrouter_spend_line
+    plan = service_plan(service, account, data) or "ChatGPT"
     return build_panel(
         data,
         footer=footer,
@@ -1053,6 +1068,23 @@ def service_panel(
         window_builder=WINDOW_BUILDERS[service],
         summary=summary,
     )
+
+
+def service_plan(service: str, account: dict, data: dict) -> str | None:
+    if service == "claude":
+        return claude_plan(account)
+    if service == "chatgpt":
+        plan = data.get("plan_type")
+        return plan.replace("_", " ") if plan else None
+    return "free tier" if (data.get("key") or {}).get("is_free_tier") else "prepaid"
+
+
+def service_summary(service: str, data: dict, windows: list[Window]) -> tuple[str, str] | None:
+    """The line under a service's bars, as (label, text): what the live view
+    shows below the table, or alone when there are no windows."""
+    if service == "openrouter":
+        return openrouter_spend_summary(data)
+    return None if shows_credits(windows) else extra_usage_summary(data)
 
 
 def pace_notes(windows: list[Window]) -> list[Padding]:
@@ -1119,12 +1151,12 @@ def visible(services: list[str], entries: dict[str, Cached]) -> list[str]:
     ]
 
 
-def run_live(services: list[str], interval: int) -> None:
+def run_live(services: list[str], interval: int, refresh: bool = False) -> None:
     """Redraw once a second from the shared cache, fetching whenever an entry is due.
 
     Reading the cache every tick also picks up refreshes made by other callers.
     """
-    force = False
+    force = refresh
     fd = sys.stdin.fileno() if sys.stdin.isatty() else None
     saved_attrs = termios.tcgetattr(fd) if fd is not None else None
     # Silence keystroke echo while the Live view owns the screen. Echoed
@@ -1206,9 +1238,14 @@ def windows_json(service: str, entry: Cached) -> dict:
     else:
         status = "ok"
     windows = []
+    plan = summary = None
     if entry.data is not None:
         now = datetime.now(timezone.utc)
-        for w in WINDOW_BUILDERS[service](entry.data):
+        built = WINDOW_BUILDERS[service](entry.data)
+        plan = service_plan(service, entry.account, entry.data)
+        found = service_summary(service, entry.data, built)
+        summary = {"label": found[0], "text": found[1]} if found else None
+        for w in built:
             ahead = ahead_of_pace(w, now)
             windows.append({
                 "key": w.key,
@@ -1221,12 +1258,19 @@ def windows_json(service: str, entry: Cached) -> dict:
                 "resets_at": w.resets_at,
                 "ahead_of_pace": round(ahead, 4) if ahead is not None else None,
                 "level": level(w, ahead),
+                # As the live view prints it: "53% used", "$12.00 / $50.00",
+                # or a share or balance left for windows the provider shows
+                # that way, whose bar drains rather than fills.
+                "amount": amount_text(w).plain,
+                "show_remaining": w.show_remaining,
             })
     return {
         "status": status,
         "fetched_at": datetime.fromtimestamp(entry.fetched_at, timezone.utc).isoformat() if entry.fetched_at else None,
         "error": entry.error.message if entry.error is not None else None,
         "windows": windows,
+        "plan": plan,
+        "summary": summary,
     }
 
 
@@ -1263,6 +1307,11 @@ def main() -> None:
         help="fetch only when the shared cache is older than this many seconds "
              "(default: 600 / 10 minutes, minimum: 5)",
     )
+    parser.add_argument(
+        "--refresh", action="store_true",
+        help="fetch now rather than when the cache is due, as Ctrl-R does in the live view "
+             "(never before a rate-limit retry time)",
+    )
     parser.add_argument("--install-herdr-mod", action="store_true", help="install the bundled Herdr mod and exit")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
@@ -1280,7 +1329,7 @@ def main() -> None:
     interval = max(5, args.interval)
 
     if args.recommend:
-        entries = {service: load_service(service, interval) for service in dict.fromkeys(services)}
+        entries = {service: load_service(service, interval, args.refresh) for service in dict.fromkeys(services)}
         service = recommend_service(entries, datetime.now(timezone.utc))
         if service is None:
             die("No recommendation: no selected service has usable usage data and room to spare.")
@@ -1289,13 +1338,13 @@ def main() -> None:
 
     if args.json == "windows":
         # Never fatal: a consumer wants every service's status, failures included.
-        entries = {service: load_service(service, interval) for service in services}
+        entries = {service: load_service(service, interval, args.refresh) for service in services}
         json.dump({service: windows_json(service, e) for service, e in entries.items()}, sys.stdout, indent=2)
         sys.stdout.write("\n")
         return
 
     if args.json:
-        entries = {service: load_service(service, interval) for service in services}
+        entries = {service: load_service(service, interval, args.refresh) for service in services}
         for service, entry in entries.items():
             if entry.error is None or entry.error.credentials_missing:
                 continue
@@ -1309,7 +1358,7 @@ def main() -> None:
 
     # The live view needs a terminal; anything else prints once and exits.
     if args.once or not sys.stdout.isatty():
-        entries = {service: load_service(service, interval) for service in services}
+        entries = {service: load_service(service, interval, args.refresh) for service in services}
         if all(entry.data is None for entry in entries.values()):
             for service, entry in entries.items():
                 if entry.error is not None and not entry.error.credentials_missing:
@@ -1318,7 +1367,7 @@ def main() -> None:
         console.print(build_dashboard(visible(services, entries), entries, time.time()))
         return
 
-    run_live(services, interval)
+    run_live(services, interval, args.refresh)
 
 
 if __name__ == "__main__":
