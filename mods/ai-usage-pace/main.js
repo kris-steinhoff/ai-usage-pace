@@ -106,10 +106,11 @@ function catchUp(w) {
 const amount = (w) => w.amount ?? `${Math.floor(w.used_percent)}% used`;
 
 // Ring geometry for n rings in the glyph: radii outermost first, and a stroke
-// that leaves a hairline between neighbours.
+// that leaves a hairline between neighbours. The outer edge is the same for any
+// n, so every glyph is the same size.
 function rings(n) {
   const outer = GLYPH / 2 - 1;
-  if (n === 1) return { stroke: 2.5, radii: [outer - 0.25] };
+  if (n === 1) return { stroke: 2.5, radii: [outer - 1.25] };
   const step = Math.min(3.5, (outer - 3) / (n - 1));
   const stroke = Math.min(2, step - 1);
   return { stroke, radii: Array.from({ length: n }, (_, i) => outer - stroke / 2 - i * step) };

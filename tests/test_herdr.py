@@ -422,3 +422,13 @@ mod.glyph = (_t, s) => s.id;
 assert.deepEqual(mod.ringWindows(claude).map((w) => w.key), ["seven_day"]);
 assert.deepEqual(mod.glyphs({}, 0), ["claude"]);
 """)
+
+
+def test_every_glyph_has_the_same_outer_diameter():
+    run_mod(r"""
+const edges = [1, 2, 3].map((n) => {
+  const { stroke, radii } = rings(n);
+  return radii[0] + stroke / 2;
+});
+assert.deepEqual(edges, [8, 8, 8]);
+""")

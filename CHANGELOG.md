@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Every glyph in the Herdr mod is the same size; one with a single ring was larger than the rest. Reinstall the mod with `ai-usage-pace --install-herdr-mod`.
+
 ## 0.5.0
 
 - A `[rings]` table in `~/.config/ai-usage-pace/config.toml` picks which windows each service's glyph draws in the Herdr mod. Reinstall the mod with `ai-usage-pace --install-herdr-mod`. `--json windows` adds each window's `in_rings`.
