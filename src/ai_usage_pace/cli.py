@@ -29,6 +29,7 @@ import sys
 import tempfile
 import termios
 import time
+import tomllib
 import tty
 import urllib.error
 import urllib.request
@@ -62,6 +63,7 @@ CODEX_AUTH_PATH = Path.home() / ".codex" / "auth.json"
 OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key"
 OPENROUTER_CREDITS_URL = "https://openrouter.ai/api/v1/credits"
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ai-usage"
+CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ai-usage-pace" / "config.toml"
 
 BAR_WIDTH = 26
 
@@ -1220,7 +1222,26 @@ def recommend_service(entries: dict[str, Cached], now: datetime) -> str | None:
     return None
 
 
-def windows_json(service: str, entry: Cached) -> dict:
+def load_rings() -> dict[str, list[str]]:
+    """The config file's `[rings]` table: the window keys the Herdr mod draws,
+    by service. A broken file warns and counts as empty, so usage still shows.
+    """
+    try:
+        with CONFIG_PATH.open("rb") as f:
+            rings = tomllib.load(f).get("rings", {})
+        if not isinstance(rings, dict) or not all(
+            isinstance(keys, list) and all(isinstance(key, str) for key in keys) for keys in rings.values()
+        ):
+            raise ValueError("[rings] must map each service to a list of window keys")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        print(f"warning: ignoring {CONFIG_PATH}: {error}", file=sys.stderr)
+        return {}
+    return rings
+
+
+def windows_json(service: str, entry: Cached, rings: dict[str, list[str]] | None = None) -> dict:
     """One service's windows in the shape shared across providers.
 
     `status` is `ok`, `stale` (an older payload kept after a failed fetch),
@@ -1245,6 +1266,12 @@ def windows_json(service: str, entry: Cached) -> dict:
         plan = service_plan(service, entry.account, entry.data)
         found = service_summary(service, entry.data, built)
         summary = {"label": found[0], "text": found[1]} if found else None
+        # A service the config doesn't name draws every window, and so does a
+        # list that matches none (a typo, or a window not reported right now),
+        # so usage doesn't silently vanish. An empty list draws none.
+        picked = (rings or {}).get(service)
+        if picked and not any(w.key in picked for w in built):
+            picked = None
         for w in built:
             ahead = ahead_of_pace(w, now)
             windows.append({
@@ -1263,6 +1290,7 @@ def windows_json(service: str, entry: Cached) -> dict:
                 # that way, whose bar drains rather than fills.
                 "amount": amount_text(w).plain,
                 "show_remaining": w.show_remaining,
+                "in_rings": picked is None or w.key in picked,
             })
     return {
         "status": status,
@@ -1339,7 +1367,8 @@ def main() -> None:
     if args.json == "windows":
         # Never fatal: a consumer wants every service's status, failures included.
         entries = {service: load_service(service, interval, args.refresh) for service in services}
-        json.dump({service: windows_json(service, e) for service, e in entries.items()}, sys.stdout, indent=2)
+        rings = load_rings()
+        json.dump({service: windows_json(service, e, rings) for service, e in entries.items()}, sys.stdout, indent=2)
         sys.stdout.write("\n")
         return
 

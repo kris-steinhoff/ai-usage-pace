@@ -407,3 +407,18 @@ await tasks.shift()(cx);
 assert.deepEqual(calls.map((a) => a.slice(1)), [["--json", "windows", "--refresh"], ["--json", "windows"]]);
 assert.equal(mod.fetching, false);
 """)
+
+
+def test_glyphs_draw_only_the_windows_marked_for_rings():
+    run_mod(r"""
+const mod = new AiUsage();
+const claude = { id: "claude", status: "ok", windows: [
+  { key: "five_hour", window_seconds: 18000, used_percent: 10, in_rings: false },
+  { key: "seven_day", window_seconds: 604800, used_percent: 20, in_rings: true },
+] };
+const chatgpt = { id: "chatgpt", status: "ok", windows: [{ key: "primary", used_percent: 5, in_rings: false }] };
+mod.services = [claude, chatgpt];
+mod.glyph = (_t, s) => s.id;
+assert.deepEqual(mod.ringWindows(claude).map((w) => w.key), ["seven_day"]);
+assert.deepEqual(mod.glyphs({}, 0), ["claude"]);
+""")

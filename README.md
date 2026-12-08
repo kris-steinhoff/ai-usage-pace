@@ -93,6 +93,7 @@ ai-usage-pace --json windows
 | `level` | `ok`, `warn`, `high`, or `danger` |
 | `amount` | The amount as the live view prints it: `53% used`, `$12.00 / $50.00`, or what's left (`87% left`) |
 | `show_remaining` | Whether the live view shows what's left, with a bar that drains rather than fills |
+| `in_rings` | Whether the Herdr mod draws this window as a ring (see [Choose the rings](#choose-the-rings)) |
 
 ### Shared cache and sandbox
 
@@ -179,6 +180,18 @@ If your layout already has a `workspace-status` block, you can replace it with t
   ]
 }
 ```
+
+### Choose the rings
+
+A glyph with several rings can be hard to read. To pick which windows each service draws on this machine, list their keys in `~/.config/ai-usage-pace/config.toml` (under `$XDG_CONFIG_HOME` if the Herdr app has it set):
+
+```toml
+[rings]
+claude = ["five_hour", "seven_day"]
+openrouter = ["budget:workspace:daily"]
+```
+
+`ai-usage-pace --json windows` shows each window's `key`, and warns if it can't read the file. A service you don't list draws all its windows, and `[]` removes its glyph. If none of the listed keys match what the service currently reports, all its windows are drawn. A glyph still has at most three rings. The panel and live view always show every window. The mod picks up an edit within a minute.
 
 Optionally, add the following entry to the `programs` object in Herdr's `programs.json` (merge it with existing entries). It gives a tab running `ai-usage-pace` a name and icon:
 

@@ -43,6 +43,7 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
                 "level": "danger",
                 "amount": "66% used",
                 "show_remaining": False,
+                "in_rings": True,
             }],
             "plan": None,
             "summary": None,
@@ -61,6 +62,7 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
                 "level": "ok",
                 "amount": "71% left",
                 "show_remaining": True,
+                "in_rings": True,
             }],
             "plan": None,
             "summary": None,
@@ -137,3 +139,26 @@ def test_refresh_forces_the_fetch(monkeypatch, capsys, argv, forced):
     cli.main()
 
     assert calls == [forced] * len(cli.SERVICE_TITLES)
+
+
+@pytest.mark.parametrize(("config", "drawn", "warns"), [
+    (None, [True, True], False),
+    ('[rings]\nclaude = ["seven_day"]', [False, True], False),
+    ("[rings]\nclaude = []", [False, False], False),
+    ('[rings]\nclaude = ["typo"]', [True, True], False),
+    ("[rings]\nopenrouter = []", [True, True], False),
+    ('[rings]\nclaude = "seven_day"', [True, True], True),
+    ("not toml", [True, True], True),
+])
+def test_config_picks_the_ring_windows(monkeypatch, capsys, config, drawn, warns):
+    if config is not None:
+        cli.CONFIG_PATH.write_text(config)
+    entry = cli.Cached(account={}, data={"five_hour": {"utilization": 10}, "seven_day": {"utilization": 20}})
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entry)
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--json", "windows", "--service", "claude"])
+
+    cli.main()
+
+    output = capsys.readouterr()
+    assert [w["in_rings"] for w in json.loads(output.out)["claude"]["windows"]] == drawn
+    assert ("ignoring" in output.err) == warns

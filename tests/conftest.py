@@ -9,6 +9,7 @@ from ai_usage_pace import cli
 def isolate_usage(monkeypatch, tmp_path):
     """Use scratch state and fail closed unless a test installs its own fetch."""
     monkeypatch.setattr(cli, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(cli, "CONFIG_PATH", tmp_path / "config.toml")
 
     def unexpected_io(*args, **kwargs):
         pytest.fail("Tests must not read credentials or contact providers")

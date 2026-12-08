@@ -216,12 +216,17 @@ export default class AiUsage extends View {
     });
   }
 
+  // The windows the CLI's config picks for the rings; all from an older CLI.
+  pickedWindows(s) {
+    return s.windows.filter((w) => w.in_rings !== false);
+  }
+
   // The windows a glyph draws, outermost first: the shortest outside, the
   // longest (and those with no fixed length) inside.
   // Past MAX_RINGS, the ones furthest along their pace are kept.
   ringWindows(s) {
     const length = (w) => w.window_seconds ?? Infinity;
-    let ws = [...s.windows];
+    let ws = this.pickedWindows(s);
     if (ws.length > MAX_RINGS) {
       const urgency = (w) => ahead(w) ?? w.used_percent / 100 - 1;
       ws = ws.sort((a, b) => urgency(b) - urgency(a)).slice(0, MAX_RINGS);
@@ -314,7 +319,10 @@ export default class AiUsage extends View {
   // Rings, or a word while there are none.
   glyphs(t, now) {
     const shown = this.ringed();
-    if (shown.length) return shown.map((s) => this.glyph(t, s, now));
+    // A service with no window picked for the rings has no glyph.
+    if (shown.length) {
+      return shown.filter((s) => this.pickedWindows(s).length).map((s) => this.glyph(t, s, now));
+    }
     return [div().id("empty").text_color(t.dim).tooltip(this.failure ?? "Loading AI usage")
       .child(this.services === null && !this.failure ? "…" : "unavailable")];
   }

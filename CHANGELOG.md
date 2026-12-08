@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- A `[rings]` table in `~/.config/ai-usage-pace/config.toml` picks which windows each service's glyph draws in the Herdr mod. Reinstall the mod with `ai-usage-pace --install-herdr-mod`. `--json windows` adds each window's `in_rings`.
+
 ## 0.4.0
 
 - The Herdr mod can show a **Usage** button with the rings beside the tabs (`"props": { "part": "button" }`) and the usage itself in the side panel (`"props": { "part": "panel" }`), drawn natively rather than as a peek at the live view. The status-row block is unchanged. See the README for the layout.
