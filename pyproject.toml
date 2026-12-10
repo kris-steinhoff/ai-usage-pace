@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ai-usage-pace"
-version = "0.5.1"
-description = "A terminal view of Claude, ChatGPT, and OpenRouter usage limits, colored by pace."
+version = "0.6.0"
+description = "A terminal view of Claude, ChatGPT, Google AI, and OpenRouter usage limits, colored by pace."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

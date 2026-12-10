@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Add Google AI usage via Antigravity (`agy usage --json`) under the `google` service ID, including `--recommend` support (after Claude and ChatGPT, before OpenRouter) and Herdr mod display names.
+
 ## 0.5.1
 
 - Every glyph in the Herdr mod is the same size; one with a single ring was larger than the rest. Reinstall the mod with `ai-usage-pace --install-herdr-mod`.

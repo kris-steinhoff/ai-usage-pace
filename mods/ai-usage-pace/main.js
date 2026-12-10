@@ -35,7 +35,7 @@ const GLYPH = 18; // px; the bar is 28 tall
 const MAX_RINGS = 3;
 const VIEW_LABEL = "herdr-ai-usage";
 const VIEW_IDENTITY_VERSION = "v1";
-const NAMES = { claude: "Claude", chatgpt: "ChatGPT", openrouter: "OpenRouter" };
+const NAMES = { claude: "Claude", chatgpt: "ChatGPT", google: "Google AI", openrouter: "OpenRouter" };
 
 const command = () => COMMAND ?? `${home()}/.local/bin/ai-usage-pace`;
 const cacheDir = () => STATE_DIR ?? `${home()}/.local/state/ai-usage`;

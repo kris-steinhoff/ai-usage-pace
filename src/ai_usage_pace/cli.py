@@ -1,9 +1,10 @@
 """Show a live summary of current AI subscription usage.
 
-Reads the local Claude Code and Codex sign-ins and any OpenRouter keys in the
-environment, then queries their respective usage endpoints. It supports Claude,
-ChatGPT (via Codex), and OpenRouter, and renders whichever limit windows each
-account reports.
+Reads the local Claude Code, Codex, and Antigravity sign-ins and any
+OpenRouter keys in the environment, then queries their respective usage
+endpoints. It supports Claude, ChatGPT (via Codex), Google AI (via
+Antigravity), and OpenRouter, and renders whichever limit windows each account
+reports.
 
 On a terminal it refreshes full-screen until interrupted. `--once` prints a
 single snapshot and exits. `--json` prints each provider's raw payload, and
@@ -23,7 +24,9 @@ import fcntl
 import json
 import math
 import os
+import re
 import select
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -62,6 +65,12 @@ CODEX_AUTH_PATH = Path.home() / ".codex" / "auth.json"
 # endpoint accepts only a management key, so it reads a second variable.
 OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key"
 OPENROUTER_CREDITS_URL = "https://openrouter.ai/api/v1/credits"
+AGY_COMMAND = "agy"
+AGY_FALLBACK_PATHS = (
+    Path.home() / ".local" / "bin" / "agy",
+    Path("/opt/homebrew/bin/agy"),
+    Path("/usr/local/bin/agy"),
+)
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ai-usage"
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ai-usage-pace" / "config.toml"
 
@@ -176,6 +185,23 @@ def load_openrouter_keys() -> dict:
     return keys
 
 
+def load_google_cli() -> dict:
+    """Locate the Antigravity CLI (`agy`), checking common install paths if needed."""
+    found = shutil.which(AGY_COMMAND)
+    if not found:
+        for candidate in AGY_FALLBACK_PATHS:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                found = str(candidate)
+                break
+    if not found:
+        raise UsageError(
+            "Could not find Antigravity CLI.",
+            "Install `agy` and sign in to view Google AI usage.",
+            credentials_missing=True,
+        )
+    return {"command": found}
+
+
 # --------------------------------------------------------------------------- #
 # API
 # --------------------------------------------------------------------------- #
@@ -264,6 +290,90 @@ def fetch_openrouter_usage(keys: dict) -> dict:
             "OPENROUTER_MANAGEMENT_KEY must be a management key; an ordinary API key can't read the balance.",
         ).get("data") or {}
     return data
+
+
+_GLOG_LINE = re.compile(r"^[IWEF]\d{4}\s")
+_STACK_PREFIXES = ("ERROR: logging before", "(1) attached stack trace", "-- stack trace:", "| ", "Wraps:", "Error types:")
+
+
+def _extract_agy_error(stdout: str, stderr: str, returncode: int) -> str:
+    """Return a concise single-line error from `agy usage --json` output."""
+    for text in (stderr, stdout):
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or _GLOG_LINE.match(line) or raw_line.startswith("\t"):
+                continue
+            if any(line.startswith(prefix) for prefix in _STACK_PREFIXES):
+                continue
+            return line
+    return f"`agy usage` exited with status {returncode}."
+
+
+def _raise_google_error(message: str) -> None:
+    lower = message.lower()
+    if any(token in lower for token in ("not logged in", "not signed in", "no credentials", "login required", "please sign in")):
+        raise UsageError(
+            "Could not find Google AI credentials.",
+            "Sign in with Antigravity (`agy`) first.",
+            credentials_missing=True,
+        )
+    if any(token in lower for token in ("429", "resource_exhausted", "too many requests", "rate limit")):
+        raise UsageError("429 Too Many Requests", status=429)
+    if any(token in lower for token in ("403", "permission_denied", "permission denied")):
+        raise UsageError(
+            message,
+            hint="Check your Google AI / Antigravity sign-in and try again.",
+            status=403,
+        )
+    if any(token in lower for token in ("401", "unauthenticated", "unauthorized", "invalid_grant")):
+        raise UsageError(
+            message,
+            hint="Open Antigravity (`agy`) to refresh your sign-in, then try again.",
+            status=401,
+        )
+    raise UsageError(message)
+
+
+def fetch_google_usage(cli_info: dict) -> dict:
+    """Fetch Google AI quota groups via `agy usage --json`."""
+    try:
+        proc = subprocess.run(
+            [cli_info["command"], "usage", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except FileNotFoundError:
+        raise UsageError(
+            "Could not find Antigravity CLI.",
+            "Install `agy` and sign in to view Google AI usage.",
+            credentials_missing=True,
+        )
+    except subprocess.TimeoutExpired:
+        raise UsageError("Timed out contacting Google AI via `agy usage`.")
+
+    payload = None
+    if proc.stdout.strip():
+        try:
+            payload = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            payload = None
+
+    if proc.returncode != 0:
+        if isinstance(payload, dict):
+            msg = payload.get("error") or payload.get("message") or payload.get("response")
+            if isinstance(msg, str) and msg.strip():
+                _raise_google_error(msg.strip().splitlines()[0])
+        _raise_google_error(_extract_agy_error(proc.stdout, proc.stderr, proc.returncode))
+
+    if not isinstance(payload, dict):
+        raise UsageError("`agy usage --json` did not return valid JSON.")
+    if payload.get("status") and payload.get("status") != "SUCCESS":
+        msg = payload.get("error") or payload.get("response") or f"`agy usage` returned {payload.get('status')}."
+        _raise_google_error(str(msg).strip().splitlines()[0])
+
+    command_data = (payload.get("command") or {}).get("data")
+    return command_data if isinstance(command_data, dict) else payload
 
 
 # --------------------------------------------------------------------------- #
@@ -503,6 +613,75 @@ def build_openrouter_windows(data: dict) -> list[Window]:
                 window_seconds=24 * HOUR,
             )
         )
+    return windows
+
+
+GOOGLE_WINDOW_SECONDS = {
+    "5h": 5 * HOUR,
+    "5-hour": 5 * HOUR,
+    "five_hour": 5 * HOUR,
+    "daily": 24 * HOUR,
+    "weekly": WEEK_SECONDS,
+}
+GOOGLE_WINDOW_LABELS = {
+    "5h": "5h",
+    "5-hour": "5h",
+    "five_hour": "5h",
+    "daily": "1d",
+    "weekly": "7d",
+}
+
+
+def _google_group_label(name: str) -> str:
+    label = re.sub(r"\s+models$", "", name.strip(), flags=re.IGNORECASE)
+    label = re.sub(r"\s+and\s+", " & ", label, flags=re.IGNORECASE)
+    return label or "Google AI"
+
+
+def _google_reset_at(value: object) -> str | None:
+    """Drop unset epoch-zero reset times so untouched buckets don't show `resetting…`."""
+    if not isinstance(value, str) or not value:
+        return None
+    parsed = parse_iso(value)
+    if parsed is None or parsed.timestamp() <= 0:
+        return None
+    return value
+
+
+def build_google_windows(data: dict) -> list[Window]:
+    """Adapt Antigravity's `agy usage --json` quota groups and buckets."""
+    command = data.get("command")
+    payload = command.get("data") if isinstance(command, dict) else None
+    source = payload if isinstance(payload, dict) else data
+    windows: list[Window] = []
+    for group in source.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        group_name = str(group.get("name") or "Google AI")
+        group_label = _google_group_label(group_name)
+        group_windows: list[Window] = []
+        for bucket in group.get("buckets") or []:
+            if not isinstance(bucket, dict):
+                continue
+            remaining = bucket.get("remaining_fraction")
+            if not isinstance(remaining, (int, float)):
+                continue
+            window_name = str(bucket.get("window") or "")
+            window_key = window_name.lower()
+            suffix = GOOGLE_WINDOW_LABELS.get(window_key) or window_name or str(bucket.get("name") or "limit")
+            bucket_id = bucket.get("id") or f"{group_name}:{window_name or suffix}"
+            group_windows.append(
+                Window(
+                    label=f"{group_label} · {suffix}",
+                    percent=(1.0 - float(remaining)) * 100.0,
+                    resets_at=_google_reset_at(bucket.get("reset_time")),
+                    show_remaining=True,
+                    key=str(bucket_id),
+                    window_seconds=GOOGLE_WINDOW_SECONDS.get(window_key),
+                )
+            )
+        group_windows.sort(key=lambda w: (w.window_seconds is None, w.window_seconds or 0))
+        windows.extend(group_windows)
     return windows
 
 
@@ -860,11 +1039,28 @@ def wait_for_key(fd: int | None, timeout: float) -> str:
     return ""
 
 
-SERVICE_TITLES = {"claude": "Claude Usage", "chatgpt": "ChatGPT Usage", "openrouter": "OpenRouter Usage"}
+SERVICE_TITLES = {
+    "claude": "Claude Usage",
+    "chatgpt": "ChatGPT Usage",
+    "google": "Google AI Usage",
+    "openrouter": "OpenRouter Usage",
+}
 WINDOW_BUILDERS = {
     "claude": build_windows,
     "chatgpt": build_chatgpt_windows,
+    "google": build_google_windows,
     "openrouter": build_openrouter_windows,
+}
+SERVICE_SUMMARIES = {
+    "claude": extra_usage_line,
+    "chatgpt": extra_usage_line,
+    "google": lambda _data: None,
+    "openrouter": openrouter_spend_line,
+}
+PLAN_FALLBACKS = {
+    "claude": "unknown",
+    "chatgpt": "ChatGPT",
+    "google": "Antigravity",
 }
 
 
@@ -874,6 +1070,8 @@ def load_credentials(service: str) -> dict:
         return load_oauth()
     if service == "chatgpt":
         return load_chatgpt_oauth()
+    if service == "google":
+        return load_google_cli()
     return load_openrouter_keys()
 
 
@@ -883,6 +1081,8 @@ def fetch_service(service: str) -> tuple[dict, dict]:
         return credentials, fetch_usage(credentials["accessToken"])
     if service == "chatgpt":
         return credentials, fetch_chatgpt_usage(credentials)
+    if service == "google":
+        return {}, fetch_google_usage(credentials)
     return {}, fetch_openrouter_usage(credentials)
 
 
@@ -1053,12 +1253,7 @@ def service_panel(
     label_width: int | None = None,
     footer: Text | Group | None = None,
 ) -> Panel:
-    if service == "claude":
-        return build_panel(
-            data, account, footer, updated_at=updated_at, fresh_age=fresh_age, label_width=label_width,
-        )
-    summary = extra_usage_line if service == "chatgpt" else openrouter_spend_line
-    plan = service_plan(service, account, data) or "ChatGPT"
+    plan = service_plan(service, account, data) or PLAN_FALLBACKS[service]
     return build_panel(
         data,
         footer=footer,
@@ -1068,7 +1263,7 @@ def service_panel(
         title=SERVICE_TITLES[service],
         account=Text(plan, style="magenta"),
         window_builder=WINDOW_BUILDERS[service],
-        summary=summary,
+        summary=SERVICE_SUMMARIES[service],
     )
 
 
@@ -1078,6 +1273,9 @@ def service_plan(service: str, account: dict, data: dict) -> str | None:
     if service == "chatgpt":
         plan = data.get("plan_type")
         return plan.replace("_", " ") if plan else None
+    if service == "google":
+        plan = data.get("tier") or data.get("plan")
+        return str(plan).replace("_", " ") if plan else None
     return "free tier" if (data.get("key") or {}).get("is_free_tier") else "prepaid"
 
 
@@ -1086,6 +1284,8 @@ def service_summary(service: str, data: dict, windows: list[Window]) -> tuple[st
     shows below the table, or alone when there are no windows."""
     if service == "openrouter":
         return openrouter_spend_summary(data)
+    if service == "google":
+        return None
     return None if shows_credits(windows) else extra_usage_summary(data)
 
 
@@ -1199,6 +1399,9 @@ def recommendation_windows(service: str, data: dict) -> list[Window]:
         return [w for w in windows if w.key in {"five_hour", "seven_day", "credits"}]
     if service == "chatgpt":
         return [w for w in windows if w.key in {"primary", "secondary"}]
+    if service == "google":
+        gemini = [w for w in windows if w.key and w.key.startswith("gemini-")]
+        return gemini or [w for w in windows if not (w.key and w.key.startswith("3p-"))]
     return [w for w in windows if w.key != "free_model_daily"]
 
 

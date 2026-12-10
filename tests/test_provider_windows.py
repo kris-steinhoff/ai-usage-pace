@@ -2,6 +2,9 @@ import pytest
 
 from ai_usage_pace import cli
 
+_REAL_LOAD_GOOGLE_CLI = cli.load_google_cli
+_REAL_FETCH_GOOGLE_USAGE = cli.fetch_google_usage
+
 
 def test_claude_named_windows_use_display_order_lengths_and_limit_kinds():
     data = {
@@ -121,3 +124,146 @@ def test_openrouter_free_models_window_only_after_use(used, frozen_now):
         ]
     else:
         assert windows == []
+
+
+def test_google_groups_sort_windows_normalize_epoch_reset_and_keep_remaining():
+    data = {
+        "groups": [
+            {
+                "name": "Gemini Models",
+                "buckets": [
+                    {
+                        "id": "gemini-weekly",
+                        "name": "Weekly Limit Remaining",
+                        "window": "weekly",
+                        "remaining_fraction": 0.85,
+                        "reset_time": "2025-01-09T01:00:00Z",
+                    },
+                    {
+                        "id": "gemini-5h",
+                        "name": "5-hour Limit Remaining",
+                        "window": "5h",
+                        "remaining_fraction": 0.6,
+                        "reset_time": "2025-01-02T04:00:00Z",
+                    },
+                ],
+            },
+            {
+                "name": "Claude and GPT models",
+                "buckets": [
+                    {
+                        "id": "3p-weekly",
+                        "name": "Weekly Limit Remaining",
+                        "window": "weekly",
+                        "remaining_fraction": 1.0,
+                        "reset_time": "1970-01-01T00:00:00Z",
+                    },
+                ],
+            },
+        ],
+    }
+
+    windows = cli.build_google_windows(data)
+
+    assert len(windows) == 3
+    assert windows[0].label == "Gemini · 5h"
+    assert windows[0].percent == pytest.approx(40.0)
+    assert windows[0].resets_at == "2025-01-02T04:00:00Z"
+    assert windows[0].show_remaining is True
+    assert windows[0].key == "gemini-5h"
+    assert windows[0].window_seconds == 18_000
+
+    assert windows[1].label == "Gemini · 7d"
+    assert windows[1].percent == pytest.approx(15.0)
+    assert windows[1].resets_at == "2025-01-09T01:00:00Z"
+    assert windows[1].show_remaining is True
+    assert windows[1].key == "gemini-weekly"
+    assert windows[1].window_seconds == 604_800
+
+    assert windows[2] == cli.Window(
+        "Claude & GPT · 7d", 0.0, None, show_remaining=True, key="3p-weekly", window_seconds=604_800,
+    )
+
+
+def test_google_unwraps_command_envelope_and_handles_exhausted_or_missing_buckets():
+    data = {
+        "status": "SUCCESS",
+        "command": {
+            "name": "usage",
+            "data": {
+                "groups": [
+                    {
+                        "name": "Gemini Models",
+                        "buckets": [
+                            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.0},
+                            {"id": "gemini-missing", "window": "5h"},
+                        ],
+                    },
+                ],
+            },
+        },
+    }
+
+    assert cli.build_google_windows(data) == [
+        cli.Window("Gemini · 7d", 100.0, None, show_remaining=True, key="gemini-weekly", window_seconds=604_800),
+    ]
+
+
+def test_load_google_cli_checks_path_and_fallbacks(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(cli, "AGY_FALLBACK_PATHS", (tmp_path / "missing-agy",))
+    with pytest.raises(cli.UsageError) as exc:
+        _REAL_LOAD_GOOGLE_CLI()
+    assert exc.value.credentials_missing is True
+
+    agy = tmp_path / "agy"
+    agy.write_text("#!/bin/sh\n")
+    agy.chmod(0o755)
+    monkeypatch.setattr(cli, "AGY_FALLBACK_PATHS", (agy,))
+    assert _REAL_LOAD_GOOGLE_CLI() == {"command": str(agy)}
+
+
+def test_fetch_google_usage_parses_command_data_and_maps_errors(monkeypatch):
+    def fake_run(returncode=0, stdout="", stderr=""):
+        class Result:
+            pass
+        r = Result()
+        r.returncode = returncode
+        r.stdout = stdout
+        r.stderr = stderr
+        return lambda *_args, **_kwargs: r
+
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        fake_run(stdout='{"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": []}}}'),
+    )
+    assert _REAL_FETCH_GOOGLE_USAGE({"command": "agy"}) == {"groups": []}
+
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        fake_run(returncode=1, stderr="ERROR: logging before google.Init\nI1209 starting\n429 RESOURCE_EXHAUSTED\n"),
+    )
+    with pytest.raises(cli.UsageError) as exc:
+        _REAL_FETCH_GOOGLE_USAGE({"command": "agy"})
+    assert exc.value.status == 429
+
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        fake_run(returncode=1, stderr="User is not logged in. Run agy auth login.\n"),
+    )
+    with pytest.raises(cli.UsageError) as exc:
+        _REAL_FETCH_GOOGLE_USAGE({"command": "agy"})
+    assert exc.value.credentials_missing is True
+
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        fake_run(returncode=1, stderr="401 UNAUTHENTICATED\n"),
+    )
+    with pytest.raises(cli.UsageError) as exc:
+        _REAL_FETCH_GOOGLE_USAGE({"command": "agy"})
+    assert exc.value.status == 401
+    assert exc.value.credentials_missing is False

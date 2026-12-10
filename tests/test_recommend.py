@@ -46,6 +46,7 @@ def test_recommend_default_prefers_chatgpt_over_openrouter(monkeypatch, capsys, 
             "primary": {"used_percent": 10},
             "additional_rate_limits": [{"limit_name": "Example tool", "used_percent": 100}],
         }),
+        "google": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
         "openrouter": openrouter(),
     }
     monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
@@ -54,6 +55,34 @@ def test_recommend_default_prefers_chatgpt_over_openrouter(monkeypatch, capsys, 
     cli.main()
 
     assert capsys.readouterr() == ("chatgpt\n", "")
+
+
+def test_recommend_default_prefers_google_over_openrouter_and_ignores_3p_pool(monkeypatch, capsys, frozen_now):
+    entries = {
+        "claude": claude(100),
+        "chatgpt": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
+        "google": cli.Cached(account={}, data={
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "buckets": [{"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.9,
+                                 "reset_time": "2025-01-03T01:00:00Z"}],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [{"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.0,
+                                 "reset_time": "2025-01-03T01:00:00Z"}],
+                },
+            ],
+        }),
+        "openrouter": openrouter(),
+    }
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend"])
+
+    cli.main()
+
+    assert capsys.readouterr() == ("google\n", "")
 
 
 def test_recommend_recalculates_pace_from_the_same_payload(frozen_now):
@@ -90,6 +119,7 @@ def test_recommend_cli_writes_no_service_when_none_qualify(monkeypatch, capsys, 
     entries = {
         "claude": stale,
         "chatgpt": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
+        "google": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
         "openrouter": cli.Cached(account={}, data={"key": {"usage": 1}}),
     }
     monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])

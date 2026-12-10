@@ -1,6 +1,6 @@
 # ai-usage-pace
 
-`ai-usage-pace` shows Claude, ChatGPT (via Codex), and OpenRouter usage in one terminal view. The bars show how much of each allowance you've used or have left. Their color tells you whether you're ahead of pace to use up an allowance before it resets.
+`ai-usage-pace` shows Claude, ChatGPT (via Codex), Google AI (via Antigravity), and OpenRouter usage in one terminal view. The bars show how much of each allowance you've used or have left. Their color tells you whether you're ahead of pace to use up an allowance before it resets.
 
 ## How pace works
 
@@ -36,6 +36,7 @@ If you previously used `ai-usage`, update your scripts to call `ai-usage-pace`. 
 
 - **Claude:** Sign in to Claude Code. `ai-usage-pace` reads `~/.claude/.credentials.json` or, on macOS if that file is absent, the `Claude Code-credentials` Keychain entry.
 - **ChatGPT:** Sign in to Codex. `ai-usage-pace` reads `~/.codex/auth.json`.
+- **Google AI:** Sign in to Antigravity (`agy`). `ai-usage-pace` runs `agy usage --json`.
 - **OpenRouter:** Set `OPENROUTER_API_KEY` to see the key's spend and budgets, and `OPENROUTER_MANAGEMENT_KEY` to see the account's credit balance. Either key can be used on its own.
 
 To stop showing a service, sign out of it, for example with `codex logout` after a ChatGPT plan ends. Every view hides a service without credentials once the tool notices the sign-out: right away after a 401 or 403, otherwise at its next fetch. The shared cache stores usage data, not sign-in tokens or keys.
@@ -46,7 +47,7 @@ To stop showing a service, sign out of it, for example with `codex logout` after
 ai-usage-pace
 ```
 
-Press `q`, `Esc`, or `Ctrl-D` to quit and `Ctrl-R` to request a refresh. For a single snapshot, use `--once`. Repeat `--service` to select from `claude`, `chatgpt`, and `openrouter` (the default is all three):
+Press `q`, `Esc`, or `Ctrl-D` to quit and `Ctrl-R` to request a refresh. For a single snapshot, use `--once`. Repeat `--service` to select from `claude`, `chatgpt`, `google`, and `openrouter` (the default is all four):
 
 ```sh
 ai-usage-pace --once --service chatgpt --service openrouter
@@ -60,9 +61,9 @@ Use `--interval SECONDS` to change how old an attempt must be before the tool fe
 ai-usage-pace --recommend --service claude --service openrouter
 ```
 
-This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service qualifies, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service`, the order is Claude, ChatGPT, then OpenRouter.
+This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service qualifies, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service`, the order is Claude, ChatGPT, Google AI, then OpenRouter.
 
-A service needs usable data from the shared cache or a successful fetch. A failed refresh disqualifies it even if the dashboard can still show older usage. The recommendation checks general allowances, not limits specific to a model or feature. Timed allowances must be at or below pace and not exhausted. When pace is unknown, the usual green status is required, except that a dollar allowance with no timing or reported severity only needs money left. For OpenRouter, a reported credit balance or key budget is required; the free-model request allowance doesn't count.
+A service needs usable data from the shared cache or a successful fetch. A failed refresh disqualifies it even if the dashboard can still show older usage. The recommendation checks general allowances, not limits specific to a model or feature (for Google AI, that is the Gemini model pool rather than third-party models). Timed allowances must be at or below pace and not exhausted. When pace is unknown, the usual green status is required, except that a dollar allowance with no timing or reported severity only needs money left. For OpenRouter, a reported credit balance or key budget is required; the free-model request allowance doesn't count.
 
 ### JSON output
 
@@ -206,4 +207,4 @@ Optionally, add the following entry to the `programs` object in Herdr's `program
 }
 ```
 
-The usage endpoints are unofficial and may change. This project is not affiliated with Anthropic, OpenAI, or OpenRouter.
+The usage endpoints are unofficial and may change. This project is not affiliated with Anthropic, OpenAI, Google, or OpenRouter.

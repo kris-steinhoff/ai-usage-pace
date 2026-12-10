@@ -19,6 +19,21 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
             account={}, fetched_at=frozen_now.timestamp(),
             data={"primary": {"used_percent": 28.999999999999996}},
         ),
+        "google": cli.Cached(
+            account={},
+            fetched_at=frozen_now.timestamp(),
+            data={
+                "groups": [{
+                    "name": "Gemini Models",
+                    "buckets": [{
+                        "id": "gemini-weekly",
+                        "window": "weekly",
+                        "remaining_fraction": 0.85,
+                        "reset_time": "2025-01-09T01:00:00Z",
+                    }],
+                }],
+            },
+        ),
         "openrouter": cli.Cached(account={}, error=cli.UsageError("Synthetic sign-out", credentials_missing=True)),
     }
     monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
@@ -61,6 +76,25 @@ def test_cli_emits_exact_herdr_windows_json(monkeypatch, capsys, frozen_now):
                 "ahead_of_pace": None,
                 "level": "ok",
                 "amount": "71% left",
+                "show_remaining": True,
+                "in_rings": True,
+            }],
+            "plan": None,
+            "summary": None,
+        },
+        "google": {
+            "status": "ok",
+            "fetched_at": "2025-01-02T01:00:00+00:00",
+            "error": None,
+            "windows": [{
+                "key": "gemini-weekly",
+                "label": "Gemini · 7d",
+                "used_percent": 15.0,
+                "window_seconds": 604_800,
+                "resets_at": "2025-01-09T01:00:00Z",
+                "ahead_of_pace": 0.15,
+                "level": "danger",
+                "amount": "85% left",
                 "show_remaining": True,
                 "in_rings": True,
             }],
@@ -162,3 +196,31 @@ def test_config_picks_the_ring_windows(monkeypatch, capsys, config, drawn, warns
     output = capsys.readouterr()
     assert [w["in_rings"] for w in json.loads(output.out)["claude"]["windows"]] == drawn
     assert ("ignoring" in output.err) == warns
+
+
+def test_once_renders_google_panel_without_errors(monkeypatch, capsys, frozen_now):
+    entry = cli.Cached(
+        account={},
+        fetched_at=frozen_now.timestamp(),
+        data={
+            "groups": [{
+                "name": "Gemini Models",
+                "buckets": [{
+                    "id": "gemini-weekly",
+                    "window": "weekly",
+                    "remaining_fraction": 0.85,
+                    "reset_time": "2025-01-09T01:00:00Z",
+                }],
+            }],
+        },
+    )
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entry)
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--once", "--service", "google"])
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert "Google AI Usage" in out
+    assert "Antigravity" in out
+    assert "Gemini · 7d" in out
+    assert "85% left" in out

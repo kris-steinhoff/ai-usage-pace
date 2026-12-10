@@ -14,7 +14,15 @@ def isolate_usage(monkeypatch, tmp_path):
     def unexpected_io(*args, **kwargs):
         pytest.fail("Tests must not read credentials or contact providers")
 
-    for name in ("fetch_service", "load_oauth", "load_chatgpt_oauth", "load_openrouter_keys", "get_json"):
+    for name in (
+        "fetch_service",
+        "load_oauth",
+        "load_chatgpt_oauth",
+        "load_google_cli",
+        "load_openrouter_keys",
+        "fetch_google_usage",
+        "get_json",
+    ):
         monkeypatch.setattr(cli, name, unexpected_io)
 
 

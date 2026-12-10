@@ -383,6 +383,10 @@ mod.services = [
       window_seconds: 86400, resets_at: null, ahead_of_pace: null, level: "ok" },
   ] },
   { id: "chatgpt", name: "ChatGPT", status: "error", error: "Could not reach chatgpt.com", windows: [] },
+  { id: "google", name: NAMES.google, status: "ok", plan: null, summary: null, fetchedAt: Date.now(), windows: [
+    { label: "Gemini · 7d", used_percent: 15, amount: "85% left", show_remaining: true,
+      window_seconds: 604800, resets_at: new Date(Date.now() + 86400_000).toISOString(), ahead_of_pace: null, level: "ok" },
+  ] },
 ];
 layoutProps = { part: "panel" };
 const shown = text(mod.render());
@@ -390,6 +394,7 @@ for (const want of [
   "Claude", "pro", "Session · 5h", "40% used", "resets in 3h 0m", "on pace again in 1h 0m",
   "OpenRouter", "prepaid", "$1.50 / $10.00", "Spend", "$1.50 today", "Showing cached usage: HTTP 500",
   "Could not reach chatgpt.com",
+  "Google AI", "Gemini · 7d", "85% left",
 ]) assert.ok(shown.includes(want), `${want} in: ${shown}`);
 
 // The panel's refresh fetches now; the minute timer's doesn't.
