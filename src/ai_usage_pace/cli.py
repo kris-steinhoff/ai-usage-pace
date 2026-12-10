@@ -747,6 +747,7 @@ def level(w: Window, ahead: float | None) -> str:
 
 
 LEVEL_COLORS = {"ok": "green", "warn": "yellow", "high": "dark_orange", "danger": "red"}
+LEVEL_RANK = {"ok": 0, "warn": 1, "high": 2, "danger": 3}
 
 
 def severity_color(w: Window) -> str:
@@ -1406,23 +1407,45 @@ def recommendation_windows(service: str, data: dict) -> list[Window]:
 
 
 def recommend_service(entries: dict[str, Cached], now: datetime) -> str | None:
-    """Pick the first provider with usable general allowances in priority order."""
-    def has_room(window: Window) -> bool:
-        if window.limit_dollars is not None and window.limit_dollars <= 0:
-            return False
-        ahead = ahead_of_pace(window, now)
+    """Pick the best provider with usable, non-exhausted general allowances.
+
+    First pass returns the first service in priority order whose general
+    allowances all have room. If none do, fall back to the non-exhausted
+    service that is least ahead of pace (by its most-ahead general window,
+    breaking ties by priority order). Services with a non-ok window whose pace
+    is unknown rank after those whose pace is known, ordered by worst level.
+    """
+    def has_room(window: Window, ahead: float | None) -> bool:
         if window.is_dollar and ahead is None and window.severity is None:
             # A prepaid balance or untimed budget doesn't have an even pace.
-            return window.pct < 100
+            return True
         return level(window, ahead) == "ok"
 
-    for service, entry in entries.items():
+    def is_exhausted(window: Window) -> bool:
+        return (window.limit_dollars is not None and window.limit_dollars <= 0) or window.pct >= 100
+
+    fallback: list[tuple[tuple[int, float | int, int], str]] = []
+    for priority, (service, entry) in enumerate(entries.items()):
         if entry.error is not None or entry.data is None:
             continue
         windows = recommendation_windows(service, entry.data)
-        if windows and all(has_room(w) for w in windows):
+        if not windows or any(is_exhausted(w) for w in windows):
+            continue
+        paces = [(w, ahead_of_pace(w, now)) for w in windows]
+        if all(has_room(w, ahead) for w, ahead in paces):
             return service
-    return None
+        if any(ahead is None and not has_room(w, ahead) for w, ahead in paces):
+            worst_level = max(LEVEL_RANK[level(w, ahead)] for w, ahead in paces)
+            key: tuple[int, float | int, int] = (1, worst_level, priority)
+        else:
+            # Round away IEEE-754 noise so exact pace ties still break by priority.
+            max_ahead = max(round(ahead, 12) for _, ahead in paces if ahead is not None)
+            key = (0, max_ahead, priority)
+        fallback.append((key, service))
+
+    if not fallback:
+        return None
+    return min(fallback, key=lambda item: item[0])[1]
 
 
 def _warn_config(message: str) -> None:
@@ -1563,7 +1586,7 @@ def main() -> None:
     )
     output.add_argument(
         "--recommend", action="store_true",
-        help="print the ID of the first service with usage headroom and exit",
+        help="print the ID of the first service within pace (or least ahead of pace) and exit",
     )
     parser.add_argument("--once", action="store_true", help="print a single snapshot instead of the live view")
     parser.add_argument(
@@ -1600,7 +1623,7 @@ def main() -> None:
         entries = {service: load_service(service, interval, args.refresh) for service in dict.fromkeys(services)}
         service = recommend_service(entries, datetime.now(timezone.utc))
         if service is None:
-            die("No recommendation: no selected service has usable usage data and room to spare.")
+            die("No recommendation: no selected service has usable, non-exhausted usage data.")
         print(service)
         return
 

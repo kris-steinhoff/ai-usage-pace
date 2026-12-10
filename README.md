@@ -61,7 +61,7 @@ Use `--interval SECONDS` to change how old an attempt must be before the tool fe
 ai-usage-pace --recommend --service claude --service openrouter
 ```
 
-This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service qualifies, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service` or a config setting, the order is Claude, ChatGPT, Google AI, then OpenRouter.
+This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. If every candidate is ahead of pace (or above green when pace is unknown), it falls back to the non-exhausted candidate that is least ahead of pace, judging each service by its most-ahead general allowance and breaking ties by priority order. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service is eligible for either pass, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service` or a config setting, the order is Claude, ChatGPT, Google AI, then OpenRouter.
 
 To set which providers `--recommend` considers and their priority order in `~/.config/ai-usage-pace/config.toml` (under `$XDG_CONFIG_HOME` if set):
 
@@ -72,7 +72,7 @@ services = ["claude", "openrouter"]
 
 `--service` on the command line overrides this list.
 
-A service needs usable data from the shared cache or a successful fetch. A failed refresh disqualifies it even if the dashboard can still show older usage. The recommendation checks general allowances, not limits specific to a model or feature (for Google AI, that is the Gemini model pool rather than third-party models). Timed allowances must be at or below pace and not exhausted. When pace is unknown, the usual green status is required, except that a dollar allowance with no timing or reported severity only needs money left. For OpenRouter, a reported credit balance or key budget is required; the free-model request allowance doesn't count.
+A service needs usable data from the shared cache or a successful fetch. A failed refresh disqualifies it even if the dashboard can still show older usage, and an exhausted general allowance (100% used, or a dollar limit of zero or less) always disqualifies it. The recommendation checks general allowances, not limits specific to a model or feature (for Google AI, that is the Gemini model pool rather than third-party models). The first pass requires timed allowances to be at or below pace, and untimed allowances to have green status (except that a dollar allowance with no timing or reported severity only needs money left). If none pass, the fallback picks the non-exhausted service whose worst general allowance is least ahead of pace; services with a non-green allowance whose pace is unknown rank after those whose pace is known (ordered by level: yellow, orange, then red, then priority order). For OpenRouter, a reported credit balance or key budget is required; the free-model request allowance doesn't count.
 
 ### JSON output
 

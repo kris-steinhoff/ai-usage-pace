@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- `ai-usage-pace --recommend` now falls back to the non-exhausted selected service that is least ahead of pace (judged by each service's most-ahead general allowance, breaking ties by priority order) when every candidate is ahead of pace. Exhausted allowances (100% used or zero/negative dollar limits), failed refreshes, missing credentials, and excluded services still never qualify, and non-green allowances with unknown pace rank after known-pace ones.
+
 ## 0.6.0
 
 - Add Google AI usage via Antigravity (`agy usage --json`) under the `google` service ID, including `--recommend` support (after Claude and ChatGPT, before OpenRouter) and Herdr mod display names.
