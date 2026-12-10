@@ -104,7 +104,7 @@ If you run `ai-usage-pace` inside Claude Code's sandbox, allow network access to
 
 ## Add the Herdr mod
 
-The Herdr desktop app mod shows one glyph per service, with up to three nested rings for its usage windows. Hover for usage and reset details. It can sit in a layout two ways: as a block of rings in a status row, which peeks at the live view without opening another tab when clicked, or as a **Usage** button with the rings beside the tabs, which opens the usage in the side panel, drawn by Herdr rather than by the terminal.
+The Herdr desktop app mod shows one glyph per service, with up to three nested rings for its usage windows. Hover for usage details. It can sit in a layout two ways: as a block of rings in a status row, which peeks at the live view without opening another tab when clicked, or as a **Usage** button with the rings beside the tabs, which opens the usage in the side panel, drawn by Herdr rather than by the terminal.
 
 ```sh
 ai-usage-pace --install-herdr-mod

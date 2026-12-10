@@ -437,3 +437,39 @@ const edges = [1, 2, 3].map((n) => {
 });
 assert.deepEqual(edges, [8, 8, 8]);
 """)
+
+
+def test_ring_tooltip_shows_only_label_and_percent_used():
+    run_mod(r"""
+globalThis.window = { paint_path: () => builder() };
+const PathBuilder = { stroke: () => new Proxy({}, { get: (_t, m, self) => () => self }) };
+const mod = new AiUsage();
+const google = {
+  id: "google", name: NAMES.google, status: "stale", error: "HTTP 500", plan: null,
+  windows: [
+    { label: "Gemini · 5h", used_percent: 1.4, amount: "99% left", show_remaining: true,
+      window_seconds: 18000, resets_at: new Date(Date.now() + 4 * 3600_000).toISOString(), ahead_of_pace: null },
+    { label: "Gemini · 7d", used_percent: 28.999999999999996, amount: "71% left", show_remaining: true,
+      window_seconds: 604800, resets_at: new Date(Date.now() + 6 * 86400_000).toISOString(), ahead_of_pace: 0.2 },
+    { label: "Claude · 5h", used_percent: 10, amount: "90% left", show_remaining: true, window_seconds: 18000 },
+    { label: "Extra · 7d", used_percent: 0.5, amount: "99% left", show_remaining: true, window_seconds: 604800 },
+  ],
+};
+const claude = {
+  id: "claude", name: NAMES.claude, status: "ok", plan: "pro",
+  windows: [{ label: "Session · 5h", used_percent: 66.6667, amount: "66% used", window_seconds: 18000 }],
+};
+mod.services = [google, claude];
+for (layoutProps of [{ part: "button" }, undefined]) {
+  root = { id: "root", children: [] };
+  const rendered = mod.render();
+  assert.equal(
+    handler(rendered, "svc-google", "tooltip"),
+    "Google AI\nClaude · 5h: 10% used\nGemini · 5h: 1% used\nGemini · 7d: 29% used",
+  );
+  assert.equal(
+    handler(rendered, "svc-claude", "tooltip"),
+    "Claude (pro)\nSession · 5h: 66% used",
+  );
+}
+""")

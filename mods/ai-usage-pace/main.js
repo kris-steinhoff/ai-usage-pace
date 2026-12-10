@@ -102,8 +102,10 @@ function catchUp(w) {
   return ms >= 60_000 ? ms : null;
 }
 
+const usedPercent = (w) => Math.floor(Math.round((w.used_percent ?? 0) * 1e4) / 1e4);
+
 // The amount as the CLI prints it; computed here only for an older CLI.
-const amount = (w) => w.amount ?? `${Math.floor(w.used_percent)}% used`;
+const amount = (w) => w.amount ?? `${usedPercent(w)}% used`;
 
 // Ring geometry for n rings in the glyph: radii outermost first, and a stroke
 // that leaves a hairline between neighbours. The outer edge is the same for any
@@ -235,22 +237,12 @@ export default class AiUsage extends View {
     return ws.sort((a, b) => (length(a) === length(b) ? 0 : length(a) - length(b)));
   }
 
-  tooltip(s, ws, now) {
-    const lines = ws.map((w) => {
-      const parts = [`${w.label}: ${amount(w)}`];
-      const back = catchUp(w);
-      if (back !== null) parts.push(`on pace again in ${duration(back)}`);
-      const reset = untilReset(w.resets_at, now);
-      if (reset) parts.push(reset);
-      return parts.join(" · ");
-    });
-    const hidden = s.windows.length - ws.length;
-    if (hidden > 0) lines.push(`${hidden} more in the ${props()?.part === "button" ? "panel" : "live view"}`);
-    if (s.status === "stale") lines.push(`Stale: ${s.error ?? "last fetch failed"}`);
+  tooltip(s, ws) {
+    const lines = ws.map((w) => `${w.label}: ${usedPercent(w)}% used`);
     return [s.plan ? `${s.name} (${s.plan})` : s.name, ...lines].join("\n");
   }
 
-  glyph(t, s, now) {
+  glyph(t, s) {
     const ws = this.ringWindows(s);
     const { stroke, radii } = rings(ws.length);
     const colors = levelColors(t);
@@ -268,7 +260,7 @@ export default class AiUsage extends View {
 
     // No label: hovering names the service.
     return div().id(`svc-${s.id}`).relative().size(GLYPH).flex_none()
-      .tooltip(this.tooltip(s, ws, now)).children(layers);
+      .tooltip(this.tooltip(s, ws)).children(layers);
   }
 
   // Peeks at the live view, `ai-usage-pace` with no flags, over the tab, the way
@@ -318,19 +310,18 @@ export default class AiUsage extends View {
   }
 
   // Rings, or a word while there are none.
-  glyphs(t, now) {
+  glyphs(t) {
     const shown = this.ringed();
     // A service with no window picked for the rings has no glyph.
     if (shown.length) {
-      return shown.filter((s) => this.pickedWindows(s).length).map((s) => this.glyph(t, s, now));
+      return shown.filter((s) => this.pickedWindows(s).length).map((s) => this.glyph(t, s));
     }
     return [div().id("empty").text_color(t.dim).tooltip(this.failure ?? "Loading AI usage")
       .child(this.services === null && !this.failure ? "…" : "unavailable")];
   }
 
   renderBar(t) {
-    const now = Date.now();
-    const content = this.ringed().length ? this.glyphs(t, now)
+    const content = this.ringed().length ? this.glyphs(t)
       : [div().id("empty").text_color(t.dim).tooltip(this.failure ?? "Loading AI usage")
           .child(this.services === null && !this.failure ? "AI usage …" : "AI usage unavailable")];
 
@@ -367,7 +358,7 @@ export default class AiUsage extends View {
         run("layout.show", { id: p.panel });
       })
       .child("Usage")
-      .child(h_flex().gap(5).items_center().children(this.glyphs(t, Date.now())));
+      .child(h_flex().gap(5).items_center().children(this.glyphs(t)));
     return h_flex().size_full().items_end().justify_end().pr(8)
       .child(h_flex().id("usage-button-content").h(40).flex_none().items_center()
         .on_size_change((size, cx) => this.fitBlock(size.width, 8, cx))
