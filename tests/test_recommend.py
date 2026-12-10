@@ -132,3 +132,92 @@ def test_recommend_cli_writes_no_service_when_none_qualify(monkeypatch, capsys, 
     output = capsys.readouterr()
     assert output.out == ""
     assert "No recommendation" in output.err
+
+
+def test_recommend_uses_config_services_and_priority(monkeypatch, capsys, frozen_now):
+    cli.CONFIG_PATH.write_text('[recommend]\nservices = ["openrouter", "claude"]\n')
+    loaded = []
+    entries = {"claude": claude(10), "openrouter": openrouter()}
+
+    def load(service, max_age, force):
+        loaded.append(service)
+        return entries[service]
+
+    monkeypatch.setattr(cli, "load_service", load)
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend"])
+
+    cli.main()
+
+    assert loaded == ["openrouter", "claude"]
+    assert capsys.readouterr() == ("openrouter\n", "")
+
+
+def test_recommend_cli_service_overrides_config(monkeypatch, capsys, frozen_now):
+    cli.CONFIG_PATH.write_text('[recommend]\nservices = ["typo"]\n')
+    entries = {"claude": claude(10), "openrouter": openrouter()}
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend", "--service", "claude"])
+
+    cli.main()
+
+    assert capsys.readouterr() == ("claude\n", "")
+
+
+def test_recommend_config_empty_list_selects_no_services(monkeypatch, capsys, frozen_now):
+    cli.CONFIG_PATH.write_text("[recommend]\nservices = []\n")
+    loaded = []
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: loaded.append(service))
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend"])
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 1
+    assert loaded == []
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "No recommendation" in output.err
+
+
+@pytest.mark.parametrize(("config", "warns"), [
+    ("[recommend]\n", False),
+    ('recommend = ["openrouter"]\n', True),
+    ('[recommend]\nservices = "openrouter"\n', True),
+    ("[recommend]\nservices = [123]\n", True),
+    ('[recommend]\nservices = ["openrouter", "typo"]\n', True),
+    ("not toml", True),
+])
+def test_recommend_invalid_or_unset_config_falls_back_to_default(monkeypatch, capsys, frozen_now, config, warns):
+    cli.CONFIG_PATH.write_text(config)
+    entries = {
+        "claude": claude(10),
+        "chatgpt": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
+        "google": cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True)),
+        "openrouter": openrouter(),
+    }
+    monkeypatch.setattr(cli, "load_service", lambda service, max_age, force: entries[service])
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--recommend"])
+
+    cli.main()
+
+    output = capsys.readouterr()
+    assert output.out == "claude\n"
+    assert ("ignoring" in output.err) == warns
+
+
+def test_recommend_config_does_not_filter_other_modes(monkeypatch, capsys, frozen_now):
+    cli.CONFIG_PATH.write_text('[recommend]\nservices = ["openrouter"]\n')
+    loaded = []
+    entry = cli.Cached(account={}, error=cli.UsageError("Signed out", credentials_missing=True))
+
+    def load(service, max_age, force):
+        loaded.append(service)
+        return entry
+
+    monkeypatch.setattr(cli, "load_service", load)
+    monkeypatch.setattr(sys, "argv", ["ai-usage-pace", "--json", "windows"])
+
+    cli.main()
+
+    assert loaded == list(cli.SERVICE_TITLES)
+    assert capsys.readouterr().err == ""

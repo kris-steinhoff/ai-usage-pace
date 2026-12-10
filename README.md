@@ -61,7 +61,16 @@ Use `--interval SECONDS` to change how old an attempt must be before the tool fe
 ai-usage-pace --recommend --service claude --service openrouter
 ```
 
-This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service qualifies, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service`, the order is Claude, ChatGPT, Google AI, then OpenRouter.
+This checks Claude first and recommends OpenRouter if Claude is ahead of pace and OpenRouter has room. It prints one service ID to stdout, so scripts can use it without parsing the dashboard. If no service qualifies, it leaves stdout empty, writes a message to stderr, and exits with status 1. Without `--service` or a config setting, the order is Claude, ChatGPT, Google AI, then OpenRouter.
+
+To set which providers `--recommend` considers and their priority order in `~/.config/ai-usage-pace/config.toml` (under `$XDG_CONFIG_HOME` if set):
+
+```toml
+[recommend]
+services = ["claude", "openrouter"]
+```
+
+`--service` on the command line overrides this list.
 
 A service needs usable data from the shared cache or a successful fetch. A failed refresh disqualifies it even if the dashboard can still show older usage. The recommendation checks general allowances, not limits specific to a model or feature (for Google AI, that is the Gemini model pool rather than third-party models). Timed allowances must be at or below pace and not exhausted. When pace is unknown, the usual green status is required, except that a dollar allowance with no timing or reported severity only needs money left. For OpenRouter, a reported credit balance or key budget is required; the free-model request allowance doesn't count.
 

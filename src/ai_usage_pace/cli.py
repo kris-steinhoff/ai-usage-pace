@@ -1425,23 +1425,56 @@ def recommend_service(entries: dict[str, Cached], now: datetime) -> str | None:
     return None
 
 
+def _warn_config(message: str) -> None:
+    print(f"warning: ignoring {CONFIG_PATH}: {message}", file=sys.stderr)
+
+
+def load_config() -> dict:
+    """Read `CONFIG_PATH` as a TOML table, warning and returning empty on error."""
+    try:
+        with CONFIG_PATH.open("rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        _warn_config(str(error))
+        return {}
+
+
 def load_rings() -> dict[str, list[str]]:
     """The config file's `[rings]` table: the window keys the Herdr mod draws,
     by service. A broken file warns and counts as empty, so usage still shows.
     """
-    try:
-        with CONFIG_PATH.open("rb") as f:
-            rings = tomllib.load(f).get("rings", {})
-        if not isinstance(rings, dict) or not all(
-            isinstance(keys, list) and all(isinstance(key, str) for key in keys) for keys in rings.values()
-        ):
-            raise ValueError("[rings] must map each service to a list of window keys")
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as error:
-        print(f"warning: ignoring {CONFIG_PATH}: {error}", file=sys.stderr)
+    rings = load_config().get("rings", {})
+    if not isinstance(rings, dict) or not all(
+        isinstance(keys, list) and all(isinstance(key, str) for key in keys) for keys in rings.values()
+    ):
+        _warn_config("[rings] must map each service to a list of window keys")
         return {}
     return rings
+
+
+def load_recommend_services() -> list[str] | None:
+    """The config file's `[recommend].services` list, in priority order.
+    Returns None when unset or invalid (with a warning on invalid values).
+    """
+    recommend = load_config().get("recommend")
+    if recommend is None:
+        return None
+    if not isinstance(recommend, dict):
+        _warn_config("[recommend] must be a table")
+        return None
+    if "services" not in recommend:
+        return None
+    services = recommend["services"]
+    if not isinstance(services, list) or not all(isinstance(service, str) for service in services):
+        _warn_config("[recommend].services must be a list of service IDs")
+        return None
+    unknown = [service for service in services if service not in SERVICE_TITLES]
+    if unknown:
+        _warn_config(f"unknown service(s) in [recommend].services: {', '.join(unknown)}")
+        return None
+    return services
 
 
 def windows_json(service: str, entry: Cached, rings: dict[str, list[str]] | None = None) -> dict:
@@ -1560,6 +1593,10 @@ def main() -> None:
     interval = max(5, args.interval)
 
     if args.recommend:
+        if args.service is None:
+            configured = load_recommend_services()
+            if configured is not None:
+                services = configured
         entries = {service: load_service(service, interval, args.refresh) for service in dict.fromkeys(services)}
         service = recommend_service(entries, datetime.now(timezone.utc))
         if service is None:
